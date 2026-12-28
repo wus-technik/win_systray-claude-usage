@@ -48,3 +48,21 @@ Findings 1.2, 1.3 and 1.4 were fixed in the findings file with `121ac33` (Task 2
 
 Rejected: the `MaximumDeltasBeforeFallback` default (the table is accurate) and two narrower wordings
 for statements already marked as inferred.
+
+## Task 3: update-capable Rust tray (`207d1bb..c7a1fd5`)
+
+**Verdict: approved** (Codex asked for changes; its two "important" items did not hold up, see
+below). Read against the crate sources: launching the updater and then exiting does the same as the
+crate's own apply-and-restart; the event loop runs and is woken without a window; no path through the
+in-memory state applies the wrong asset; no double borrow found. Check, download and apply have not
+been run yet; the first run is the rehearsal. Icon, tooltip, menu and `Quit` need a person.
+
+| # | Severity | Where | Finding | Verified | What was done |
+|---|---|---|---|---|---|
+| 3.1 | minor (Codex: important) | `spikes/poc/src/instance.rs:28-29` | The temporary `HSTRING` is freed before `GetLastError()` is read, which could in theory change the error code. | Valid; not seen in practice | To be fixed in Task 4 |
+| 3.2 | minor | `spikes/poc/src/main.rs:151-154` | No log line says that the updater was launched. | Valid | To be fixed in Task 4 |
+| 3.3 | minor | `spikes/poc/src/main.rs:96-105` | Switching the ring away and back during a check accepts the earlier result. | Behaviour confirmed; not a defect, the asset belongs to the current ring | None |
+| 3.4 | minor | `spikes/poc/src/update.rs:14`, `main.rs:84` | Panics when `LOCALAPPDATA` is unset or no thread can be started. | Valid, not realistic | None, throwaway code |
+
+Rejected: "the plan returns to official 1.0.0 instead of the rehearsal version" — caused by a wrong
+statement in the review prompt; the plan does this on purpose.
