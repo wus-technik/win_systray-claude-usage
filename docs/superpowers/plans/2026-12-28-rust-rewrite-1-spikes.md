@@ -3,14 +3,14 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Prove, with throwaway code, that an installed .NET build updates in place to a Rust build
-and back through the real update path, and that Slint plus a tray crate can carry this app's shell —
-then record the findings that plans 2–5 are written from.
+and back through the app's own check → stage → restart path, and that Slint plus a tray crate can
+carry this app's shell — then record the findings that plans 2–5 are written from.
 
 **Architecture:** One throwaway Rust binary (`spikes/poc`) named `ClaudeUsageTray.exe` that grows
 across the tasks: toolchain proof, then an update-capable tray, then the shell checks. One throwaway
-.NET build of the current app whose only change is that its update feed can be pointed at a local
-directory. Both are packed with `vpk` into a local feed directory and exercised against the real
-install on the development machine, which is restored at the end.
+.NET build of the 1.0.0 app whose only change is that it reads updates from a fixed local feed
+directory instead of GitHub. Both are packed with `vpk` and exercised on the project owner's real
+install (their decision, 2026-12-28), which is put back afterwards by a written procedure.
 
 **Tech Stack:** Rust stable (`x86_64-pc-windows-gnu` locally, `x86_64-pc-windows-msvc` in CI), Slint,
 `tray-icon`, `velopack` crate (1.2 line), `windows` crate, `vpk` 1.2.0 via `dnx`, the existing .NET 10
@@ -18,7 +18,8 @@ app.
 
 **Spec:** `docs/superpowers/specs/2026-12-28-rust-rewrite-design.md` — sections *Constraints and
 fixed contracts*, *Updates*, *Tray icons and drawing*, *Notifications*, *Order of work* steps 1–2.
-Roadmap: `docs/superpowers/plans/2026-12-28-rust-rewrite-roadmap.md`.
+Roadmap: `docs/superpowers/plans/2026-12-28-rust-rewrite-roadmap.md`. This plan was revised after
+the review in `docs/superpowers/reviews/2026-12-28-rust-rewrite-1-spikes-plan.md`.
 
 ## Global Constraints
 
@@ -26,56 +27,67 @@ Roadmap: `docs/superpowers/plans/2026-12-28-rust-rewrite-roadmap.md`.
   to `main`. Findings are the deliverable.
 - Package ID `WusTechnik.ClaudeUsageTray`, main executable `ClaudeUsageTray.exe`, channels `win` and
   `win-beta`. Never change these, in either build.
-- **Nothing is published to this repository's GitHub Releases, and no tag is pushed.** The feed is a
-  local directory.
-- Local package versions: the .NET rehearsal build is `1.0.2-alpha.1`, the Rust builds are
-  `2.0.0-alpha.N`. Never a `-local.N` suffix.
-- Never call `api.anthropic.com`, `chatgpt.com` or the status pages from spike code. The Rust spike
-  has no usage or status code at all.
+- **Nothing is published to this repository's GitHub Releases, and no tag is pushed.**
+- **The rehearsal feed is the fixed directory `%LOCALAPPDATA%\ClaudeUsageTrayRehearsal\feed`.** Both
+  throwaway builds read updates from there and from nowhere else: if the directory is missing, their
+  update check fails. They never fall back to GitHub. There is no environment variable.
+- Local package versions: the .NET rehearsal build is `<next patch after the installed
+  version>-alpha.1` (`1.0.2-alpha.1` while the installed version is `1.0.0` or `1.0.1-beta.1`); the
+  Rust builds are `2.0.0-alpha.N`. Never a `-local.N` suffix.
+- The Rust spike contains no usage or status code and makes no network request. The .NET rehearsal
+  build is the 1.0.0 app apart from its feed, so it polls the usage and status endpoints on the
+  app's own schedulers exactly as the installed tray does; nothing in this plan adds calls to them.
 - Never read, print or copy `~/.claude/.credentials.json` or Codex's `auth.json`.
-- `Update.exe apply` launches the app as a child of the calling shell, which kills it seconds later.
-  After every apply, relaunch detached:
+- A process started by `Update.exe apply` *from a tool shell* is killed when that shell ends. After
+  every such apply, relaunch detached:
   `& explorer.exe "$env:LOCALAPPDATA\WusTechnik.ClaudeUsageTray\current\ClaudeUsageTray.exe"`.
-  Check the parent with `Get-CimInstance Win32_Process -Filter "Name='ClaudeUsageTray.exe'"` before
-  calling anything a crash.
-- `dotnet test` output on this machine is German: success is `Bestanden!`, failure `Fehler:`.
-- Commit messages carry no AI co-author trailer.
+  After a restart the *app itself* triggered, do not relaunch by hand: wait for it to come back on
+  its own (up to 60 s) and record whether it did. Check the parent with
+  `Get-CimInstance Win32_Process -Filter "Name='ClaudeUsageTray.exe'"` before calling anything a
+  crash.
+- Velopack applies an already downloaded update on the next launch by default. Never start the app
+  by hand while a newer package sits in `%LOCALAPPDATA%\WusTechnik.ClaudeUsageTray\packages` unless
+  the step says so.
+- `dotnet test` output on this machine is German; judge by the exit code (0) and by both test
+  assemblies reporting `Fehler:     0`.
+- Stage files by name; never `git commit -a`. Commit messages carry no AI co-author trailer.
 - If a named crate does not build or work on the GNU toolchain, stop and report to the project
   owner; do not swap the crate.
 - Findings go to `docs/superpowers/specs/2026-12-28-rust-rewrite-spike-findings.md`. No personal
-  names, machine names or account data in it; the repository is public.
+  names, machine names, user-profile paths or account data in it; the repository is public.
 
 ## Review Focus
 
-1. **The project owner's real install is left on the wrong ring.** It is currently `1.0.0` or
-   `1.0.1-beta.1` on channel `win-beta`; the rehearsal ends on the official `1.0.0` `win` package. A
-   restored `settings.json` with no explicit `useBetaReleases` would then silently mean "stable".
-   Expected: Task 6 restores version, channel and settings to what Task 5 recorded.
-2. **The gate passes for the wrong reason.** `Update.exe apply` is used to *install the starting
-   point* only. Expected: both directions under test go through check, stage and *Restart to
-   update* in the running app; Task 6 says which command proves each.
-3. **A stale package in the feed directory decides the result.** Expected: Task 5 builds the feed
-   from an empty directory and lists its contents before the run.
-4. **The relaunched app is killed by the tool shell and read as a failed update.** Expected: every
-   apply is followed by the detached relaunch and the parent-process check from Global Constraints.
-5. **The Rust spike takes the single-instance mutex or toast identity while the real tray runs, or
-   the other way round.** Expected: the spike uses the same mutex name as 1.x and exits quietly when
-   it is held, which Task 3 tests.
+1. **The real install is left on the wrong version or ring.** Expected: Task 6 records the starting
+   state immediately before the first change, downloads the recovery packages before the first
+   change, and ends in the end state the project owner approved for that starting state.
+2. **An abort in the middle leaves no way back.** Expected: the recovery table in Task 6 names the
+   action for every state the install can be in; it can be entered from any step.
+3. **The gate passes or fails for the wrong reason.** Expected: each direction is one observed
+   check, one observed staged version and one explicit restart in the running app, with nothing
+   staged beforehand; the packaged Rust exe is the one built from the committed code (hash
+   recorded); a bootstrap failure is recorded separately from the two directions.
+4. **The live update feed interferes.** Expected: neither throwaway build can reach GitHub for
+   updates, and the official 1.0.0 that returns in direction 2 starts with a setting that offers it
+   nothing.
+5. **The spike runs beside or instead of the real tray by accident.** Expected: the packaged spike
+   uses the real mutex name; only the explicit development switch uses another, and Task 3 tests
+   both.
 
 ---
 
 ### Task 1: Toolchain proof on GNU and MSVC
 
 **Files:**
-- Create: `spikes/poc/Cargo.toml`, `spikes/poc/build.rs`, `spikes/poc/src/main.rs`,
-  `spikes/poc/ui/empty.slint`
+- Create: `spikes/poc/Cargo.toml`, `spikes/poc/Cargo.lock`, `spikes/poc/build.rs`,
+  `spikes/poc/src/main.rs`, `spikes/poc/ui/empty.slint`
 - Create: `.github/workflows/spike-build.yml`
 - Create: `docs/superpowers/specs/2026-12-28-rust-rewrite-spike-findings.md`
-- Modify: `.gitignore` (add `spikes/**/target/` and `artifacts/rehearsal/`)
+- Modify: `.gitignore` (add `spikes/**/target/`; `artifacts/` is already ignored)
 
 **Interfaces:**
 - Produces: a binary target named `ClaudeUsageTray` in package `cut-poc`; the findings file with the
-  section headings listed in Step 5, which later tasks fill in.
+  section headings listed in Step 6, which later tasks fill in.
 
 - [ ] **Step 1: Create the package with all four named dependencies.** `Cargo.toml` declares
   `[[bin]] name = "ClaudeUsageTray"`, edition 2021, and depends on `slint`, `tray-icon`, `velopack`
@@ -93,28 +105,44 @@ Roadmap: `docs/superpowers/plans/2026-12-28-rust-rewrite-roadmap.md`.
   record it and try the embedding crate's documented GNU route once; if that also fails, this is the
   "toolchain yields" case: stop and report.
 
-- [ ] **Step 3: Confirm the manifest and icon are in the binary.**
+- [ ] **Step 3: Confirm version, manifest and icon are in the binary.**
 
-  Run: `(Get-Item spikes/poc/target/release/ClaudeUsageTray.exe).VersionInfo | Format-List ProductVersion,FileDescription`
-  Expected: the version from `Cargo.toml`. Record the release binary size.
+  ```powershell
+  $exe = 'spikes/poc/target/release/ClaudeUsageTray.exe'
+  (Get-Item $exe).VersionInfo.ProductVersion
+  $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
+  'PerMonitorV2', 'Microsoft.Windows.Common-Controls' | ForEach-Object { "$_ : $($text.Contains($_))" }
+  Add-Type -AssemblyName System.Drawing
+  $ico = [Drawing.Icon]::ExtractAssociatedIcon((Resolve-Path $exe)); "icon: $($ico.Width)x$($ico.Height)"
+  ```
+  Expected: the version from `Cargo.toml`; both strings `True`; an icon size printed. Open the
+  folder in Explorer once and confirm the exe shows the app icon, not the generic one. Record the
+  release binary size.
 
 - [ ] **Step 4: Add the MSVC build workflow.** `spike-build.yml`: `on: push` for branch `2.0-rust`
   with `paths: ['spikes/**', '.github/workflows/spike-build.yml']`; one job on `windows-latest`;
-  `actions/checkout` pinned to the major `release.yml` uses; `cargo build --release --target
-  x86_64-pc-windows-msvc --manifest-path spikes/poc/Cargo.toml`; upload the exe as an artifact with
-  `actions/upload-artifact` at a major whose `action.yml` declares `using: node24` (verify with
+  `actions/checkout` pinned to the major `release.yml` uses; `cargo build --release --locked
+  --target x86_64-pc-windows-msvc --manifest-path spikes/poc/Cargo.toml`; `cargo test --locked
+  --target x86_64-pc-windows-msvc --manifest-path spikes/poc/Cargo.toml`; upload the exe as an
+  artifact with `actions/upload-artifact` at a major whose `action.yml` declares `using: node24`
+  (verify with
   `gh api repos/actions/upload-artifact/contents/action.yml?ref=<major> --jq .content | base64 -d | grep using:`).
-  Pushing `2.0-rust` is needed for this to run: **ask the project owner before the first push of
-  this branch.**
 
-- [ ] **Step 5: Start the findings file** with these headings, filling *Toolchain* now:
+- [ ] **Step 5: Commit.** `git add spikes/poc .github/workflows/spike-build.yml .gitignore docs/superpowers/specs/2026-12-28-rust-rewrite-spike-findings.md`
+  then `git commit -m "spike: prove the Rust toolchain on GNU and MSVC"`.
+
+- [ ] **Step 6: Start the findings file** with these headings, filling *Toolchain* now:
   `## Toolchain` (crate versions pinned, GNU result, MSVC result, binary size per target, anything
   that needed a workaround), `## Velopack crate API`, `## Update rehearsal`, `## Shell`,
-  `## Verdict`.
+  `## Not proven by this gate`, `## Verdict`. Write the MSVC result as **pending** until Step 7 has
+  run.
 
-- [ ] **Step 6: Commit.** `git add spikes/poc .github/workflows/spike-build.yml .gitignore docs/superpowers/specs/2026-12-28-rust-rewrite-spike-findings.md`
-  then `git commit -m "spike: prove the Rust toolchain on GNU and MSVC"`. After the owner's go-ahead,
-  push and confirm the workflow run is green: `gh run list --workflow spike-build.yml --limit 1`.
+- [ ] **Step 7: MSVC result.** Pushing `2.0-rust` is needed for the workflow to run and the branch
+  does not exist on GitHub yet: **ask the project owner before the first push.** After the push:
+  `gh run list --workflow spike-build.yml --commit (git rev-parse HEAD) --json databaseId,conclusion`
+  Expected: one run with `"conclusion":"success"` for exactly that commit. Download its artifact
+  with `gh run download <id>` into a fresh directory under `artifacts/`, record its size and
+  SHA-256, replace "pending" in the findings, and commit the findings file by name.
 
 ### Task 2: Velopack crate API check, from its source
 
@@ -135,49 +163,55 @@ Read-only. No network beyond what `cargo` already fetched.
 
   | 1.x (.NET) | Used for |
   |---|---|
-  | `VelopackApp.Build().OnFirstRun(...)` | enable run-at-startup on first run |
+  | `VelopackApp.Build()…Run()` | startup hook; **record its auto-apply-on-startup default and how to turn it off** |
+  | `.OnFirstRun(...)` | enable run-at-startup on first run |
   | `.OnBeforeUninstallFastCallback(...)` | remove the `Run` value on uninstall |
+  | `new UpdateManager(source, options)` | construction, including what it does outside an install |
   | `UpdateManager.IsInstalled` | disable update UI outside an install |
   | `UpdateManager.CurrentVersion` | version shown in About |
-  | `VelopackLocator.Current.Channel` | installed channel for the ring rule |
+  | `VelopackLocator.IsCurrentSet` / `.Current.Channel` | installed channel for the ring rule, guarded |
   | `new GithubSource(url, null, prerelease)` | feed |
   | `UpdateOptions.ExplicitChannel` / `AllowVersionDowngrade` | ring |
   | `CheckForUpdatesAsync()` → `UpdateInfo` | check |
   | `UpdateInfo.TargetFullRelease.Version` / `.NotesMarkdown` | version and changelog in the dialog |
   | `DownloadUpdatesAsync(info)` | stage |
   | `UpdateManager.UpdatePendingRestart` | a package staged in an earlier session |
-  | `ApplyUpdatesAndRestart(null or info)` | restart to apply |
+  | `ApplyUpdatesAndRestart(asset)` | restart to apply; **record what a missing asset means** (in .NET, null applies the newest downloaded package, which is the wrong one for a downgrade) |
 
 - [ ] **Step 3: Record the GitHub source's release window** — the page size it requests and whether
   it filters pre-releases before or after taking the page — quoting the lines from `sources/` in
   the crate.
 
-- [ ] **Step 4: Record the local-directory source** the rehearsal will use (its type name and
-  constructor) and that it honours `ExplicitChannel` by reading `releases.{channel}.json`.
+- [ ] **Step 4: Record the local-directory source** (its type name and constructor), that it selects
+  `releases.{channel}.json` from `ExplicitChannel`, that it has no pre-release switch, and how the
+  client behaves when the index lists a delta package that is not in the directory.
 
 - [ ] **Step 5: Any "missing" row is a finding for the project owner.** State for each whether the
-  behaviour can be rebuilt on what the crate does expose. Commit:
-  `git commit -am "spike: record the velopack crate API against 1.x usage"`.
+  behaviour can be rebuilt on what the crate does expose. Then
+  `git add docs/superpowers/specs/2026-12-28-rust-rewrite-spike-findings.md` and
+  `git commit -m "spike: record the velopack crate API against 1.x usage"`.
 
 ### Task 3: Update-capable Rust tray
 
 **Files:**
 - Create: `spikes/poc/src/ring.rs`, `spikes/poc/src/update.rs`, `spikes/poc/src/instance.rs`
-- Modify: `spikes/poc/src/main.rs`, `spikes/poc/Cargo.toml`
+- Modify: `spikes/poc/src/main.rs`, `spikes/poc/Cargo.toml`, `spikes/poc/Cargo.lock`
 
 **Interfaces:**
 - Consumes: the API table from Task 2.
 - Produces:
   - `ring::Ring { channel: &'static str, include_prereleases: bool, allow_version_downgrade: bool }`
   - `ring::ring_for(use_beta: Option<bool>, installed_channel: Option<&str>) -> Ring`
-  - `update::feed_dir() -> Option<PathBuf>` reading environment variable `CUT_REHEARSAL_FEED`
-  - `instance::try_acquire() -> Option<Guard>` on mutex `Local\WusTechnik.ClaudeUsageTray`
+  - `update::feed_dir() -> PathBuf` returning `%LOCALAPPDATA%\ClaudeUsageTrayRehearsal\feed`
+  - `instance::mutex_name(dev: bool) -> &'static str` returning `Local\WusTechnik.ClaudeUsageTray`,
+    or `Local\WusTechnik.ClaudeUsageTray.Spike` when `dev` is true
+  - `instance::try_acquire(name: &str) -> Option<Guard>`
+  - the development switch: environment variable `CUT_SPIKE_DEV=1`, read once in `main`
   - a tray menu with exactly: `Ring: stable`, `Ring: beta`, `Check and stage`, `Restart to update`,
     `Quit`; the icon tooltip shows `<version> · <installed channel> · ring <channel>` and, after a
     check, `· staged <version>` or `· up to date` or `· check failed`.
 
-- [ ] **Step 1: Write the failing ring tests** in `ring.rs` (`#[cfg(test)]`), the cases of
-  `UpdateRing.For`:
+- [ ] **Step 1: Write the failing tests** — in `ring.rs`, the cases of `UpdateRing.For`:
 
   ```rust
   #[test] fn unset_on_stable_install_is_stable() {
@@ -198,44 +232,73 @@ Read-only. No network beyond what `cargo` already fetched.
   }
   ```
 
-- [ ] **Step 2: Run them.** `cargo test --manifest-path spikes/poc/Cargo.toml ring` — expected:
-  compile failure, `ring_for` not found.
+  and in `instance.rs`:
 
-- [ ] **Step 3: Implement `ring_for`** as the three-line rule in
-  `src/ClaudeUsageTray/Core/UpdateRing.cs:51-59`.
+  ```rust
+  #[test] fn packaged_runs_use_the_real_mutex_and_dev_runs_do_not() {
+      assert_eq!(mutex_name(false), r"Local\WusTechnik.ClaudeUsageTray");
+      assert_eq!(mutex_name(true), r"Local\WusTechnik.ClaudeUsageTray.Spike");
+  }
+  #[test] fn a_second_acquire_of_the_same_name_fails_while_the_first_is_held() {
+      let name = r"Local\WusTechnik.ClaudeUsageTray.SpikeTest";
+      let first = try_acquire(name); assert!(first.is_some());
+      assert!(try_acquire(name).is_none());
+      drop(first); assert!(try_acquire(name).is_some());
+  }
+  ```
 
-- [ ] **Step 4: Run them.** Expected: 5 passed.
+- [ ] **Step 2: Run them.** `cargo test --manifest-path spikes/poc/Cargo.toml` — expected: compile
+  failure, `ring_for` and `mutex_name` not found.
+
+- [ ] **Step 3: Implement `ring_for`** as the rule in
+  `src/ClaudeUsageTray/Core/UpdateRing.cs:51-59`, and `mutex_name` / `try_acquire` on a named Win32
+  mutex.
+
+- [ ] **Step 4: Run them.** Expected: 7 passed.
 
 - [ ] **Step 5: Implement the tray.** `main.rs`: `VelopackApp::build().run()` first; then
-  `instance::try_acquire()`, exiting with code 0 when the mutex is held; then one tray icon and the
-  menu above on an event loop that runs with no window. The ring choice is held in memory only,
-  starting as `None`; **the spike never reads or writes `settings.json`.** `Check and stage` runs on
-  a worker thread: build the manager from `feed_dir()` with `ExplicitChannel` and
-  `AllowVersionDowngrade` from `ring_for(choice, installed_channel)`, check, download, post the
-  result back to the UI thread for the tooltip. `Restart to update` applies the staged package and
-  restarts. With `CUT_REHEARSAL_FEED` unset, `Check and stage` reports `check failed` and touches no
-  network.
+  `try_acquire(mutex_name(dev))`, exiting with code 0 when the mutex is held; then one tray icon and
+  the menu above on an event loop that runs with no window. The ring choice is held in memory only,
+  starting as `None`; **the spike never reads or writes `settings.json`, and registers no startup or
+  uninstall hook.** `Check and stage` runs on a worker thread: build the manager on the local
+  directory source for `feed_dir()` with `ExplicitChannel` and `AllowVersionDowngrade` from
+  `ring_for(choice, installed_channel)`, check, download, and post the result back to the UI thread.
+  The spike keeps the asset it downloaded and passes exactly that asset to apply; it never applies
+  "the newest downloaded". Choosing a ring clears the staged asset, and a result arriving from a
+  check that was started under another ring is discarded. `Restart to update` applies the staged
+  asset and restarts. With the feed directory missing, `Check and stage` reports `check failed`.
 
-- [ ] **Step 6: Test the single instance by hand.** With the real tray running, start
-  `spikes/poc/target/release/ClaudeUsageTray.exe`.
-  Expected: it exits at once with code 0 and no second icon appears
-  (`$LASTEXITCODE` is 0; `Get-Process ClaudeUsageTray` shows only the installed one).
+- [ ] **Step 6: Build the release binary.**
+  `cargo build --release --manifest-path spikes/poc/Cargo.toml` — expected: exit 0.
 
-- [ ] **Step 7: Commit.** `git add spikes/poc` then
+- [ ] **Step 7: Single instance against the real tray.** With the real tray running and
+  `CUT_SPIKE_DEV` unset, start `spikes/poc/target/release/ClaudeUsageTray.exe`.
+  Expected: it exits within a second with code 0; `Get-Process ClaudeUsageTray` shows only the
+  installed process.
+
+- [ ] **Step 8: Development run beside the real tray.**
+  `$env:CUT_SPIKE_DEV='1'; Start-Process spikes/poc/target/release/ClaudeUsageTray.exe`
+  Expected: a second icon appears next to the real tray's icons; its tooltip shows the crate version
+  and no installed channel; `Check and stage` shows `check failed` (no feed yet); `Quit` removes it.
+  A second development instance started while the first runs exits with code 0.
+
+- [ ] **Step 9: Commit.** `git add spikes/poc` then
   `git commit -m "spike: update-capable Rust tray for the rehearsal"`.
 
 ### Task 4: Shell checks in the spike binary
 
 **Files:**
 - Create: `spikes/poc/src/icon.rs`, `spikes/poc/src/toast.rs`, `spikes/poc/ui/popup.slint`
-- Modify: `spikes/poc/src/main.rs`, `spikes/poc/Cargo.toml`, `spikes/poc/build.rs`
+- Modify: `spikes/poc/src/main.rs`, `spikes/poc/Cargo.toml`, `spikes/poc/Cargo.lock`,
+  `spikes/poc/build.rs`
 - Modify: the findings file (section *Shell*)
 
 **Interfaces:**
-- Consumes: the tray from Task 3.
+- Consumes: the tray and the development switch from Task 3.
 - Produces:
   - `icon::render(glyph: char, fill: f32, shape: Shape, size_px: u32) -> Vec<u8>` (RGBA, `size_px *
-    size_px * 4` bytes), `enum Shape { Circle, RoundedSquare }`
+    size_px * 4` bytes), `enum Shape { Circle, RoundedSquare }`; the rounded square's corner radius
+    is at most a quarter of the size
   - `toast::show(title: &str, body: &str, on_click: impl Fn() + Send + 'static)` using the identity
     `velopack.WusTechnik.ClaudeUsageTray`
   - three further menu entries: `Test: worker wake-up`, `Test: toast`, `Test: cycle glyphs`
@@ -243,12 +306,15 @@ Read-only. No network beyond what `cargo` already fetched.
 - [ ] **Step 1: Write the failing icon tests** in `icon.rs`:
 
   ```rust
+  fn alpha(bitmap: &[u8], size: u32, x: u32, y: u32) -> u8 { bitmap[((y * size + x) * 4 + 3) as usize] }
+
   #[test] fn bitmap_has_the_requested_size() {
       for size in [16, 20, 24, 32] { assert_eq!(render('5', 0.5, Shape::Circle, size).len(), (size * size * 4) as usize); }
   }
-  #[test] fn circle_leaves_the_corners_transparent_and_square_does_not_leave_the_edge_midpoints() {
-      let c = render('7', 1.0, Shape::Circle, 32); assert_eq!(c[3], 0);            // top-left alpha
-      let s = render('7', 1.0, Shape::RoundedSquare, 32); assert!(s[(16 * 4) + 3] > 0); // top edge, centre
+  #[test] fn the_two_shapes_differ_near_the_corner() {
+      // (4,4) at 32 px lies outside a circle and inside a square with a small corner radius.
+      assert_eq!(alpha(&render('7', 1.0, Shape::Circle, 32), 32, 4, 4), 0);
+      assert!(alpha(&render('7', 1.0, Shape::RoundedSquare, 32), 32, 4, 4) > 0);
   }
   #[test] fn the_three_glyphs_draw_different_pixels() {
       let a = render('5', 0.0, Shape::Circle, 32); let b = render('7', 0.0, Shape::Circle, 32); let c = render('—', 0.0, Shape::Circle, 32);
@@ -269,8 +335,8 @@ Read-only. No network beyond what `cargo` already fetched.
   two rounded squares), each with its own tooltip. The menu stays on the first. `Test: cycle glyphs`
   re-renders all four with the next of `5`, `7`, `—`.
 
-- [ ] **Step 6: Popup.** Left-click on any icon opens one frameless Slint window with a few text
-  rows and a scroll area: positioned with its bottom edge above the cursor, clamped to the work area
+- [ ] **Step 6: Popup.** Left-click on any icon opens one frameless Slint window containing 60 text
+  rows in a scroll area: positioned with its bottom edge above the cursor, clamped to the work area
   of the monitor the cursor is on, height capped at 90 % of that work area; it closes when it loses
   focus; a second click reopens it.
 
@@ -279,168 +345,274 @@ Read-only. No network beyond what `cargo` already fetched.
   increments a counter in another tooltip. Both must work while no window is open.
 
 - [ ] **Step 8: Toast.** `Test: toast` shows a toast whose click opens the popup. Keep the toast
-  object alive after showing it.
+  object alive after showing it. In a development run (`CUT_SPIKE_DEV=1`) the entry is shown
+  disabled: the identity belongs to the installed app.
 
-- [ ] **Step 9: Run it uninstalled** and record in *Shell* what already works without an install
-  (everything except toasts is expected to). The installed checks happen in Task 6.
+- [ ] **Step 9: Build the release binary.**
+  `cargo build --release --manifest-path spikes/poc/Cargo.toml` — expected: exit 0.
 
-- [ ] **Step 10: Commit.** `git add spikes/poc docs/superpowers/specs/2026-12-28-rust-rewrite-spike-findings.md`
-  then `git commit -m "spike: shell checks — icons, popup, wake-ups, toast"`.
+- [ ] **Step 10: Development run beside the real tray** (`CUT_SPIKE_DEV=1`, as in Task 3 Step 8).
+  Record pass or fail in *Shell* under "development run" for: four icons with distinct tooltips;
+  glyph cycling; popup opens above the cursor, is capped and scrolls, closes on click elsewhere,
+  reopens 10 times; the worker changes a tooltip after 2 s; the counter advances over 2 minutes with
+  no window open. Fix what fails before going on — this is the last point at which a broken shell
+  costs nothing.
 
-### Task 5: .NET rehearsal build and the local feed
+- [ ] **Step 11: Commit.** `git add spikes/poc docs/superpowers/specs/2026-12-28-rust-rewrite-spike-findings.md`
+  then `git commit -m "spike: shell checks — icons, popup, wake-ups, toast"`. Record the SHA-256 of
+  `spikes/poc/target/release/ClaudeUsageTray.exe` built from this commit:
+  `(Get-FileHash spikes/poc/target/release/ClaudeUsageTray.exe).Hash`.
+
+### Task 5: .NET rehearsal build, packages and recovery kit
+
+Nothing in this task touches the installed app.
 
 **Files:**
-- Create (separate worktree, branch `spike/update-rehearsal-1x` from `origin/main`, never pushed):
+- Create (separate worktree, branch `spike/update-rehearsal-1x` from tag `v1.0.0`, never pushed):
   one change in `src/ClaudeUsageTray/UpdateCheck.cs`
-- Create (untracked): `artifacts/rehearsal/feed/`, `artifacts/rehearsal/backup/`,
-  `artifacts/rehearsal/state-before.txt`
+- Create (untracked, each directory created fresh — delete it first if it exists):
+  `artifacts/rehearsal/dotnet-pkg/`, `artifacts/rehearsal/rust-publish/`,
+  `artifacts/rehearsal/rust-pkg/`, `artifacts/rehearsal/official/`, `artifacts/rehearsal/feed-staging/`
 
 **Interfaces:**
-- Consumes: the Rust binary from Task 4.
-- Produces: a feed directory containing exactly `releases.win.json` with the official `1.0.0` full
-  package, and `releases.win-beta.json` with `2.0.0-alpha.1`; a `.NET` package
-  `WusTechnik.ClaudeUsageTray-1.0.2-alpha.1-full.nupkg` on channel `win`, kept *outside* the feed.
+- Consumes: the Rust release binary and its hash from Task 4 Step 11.
+- Produces:
+  - `artifacts/rehearsal/dotnet-pkg/WusTechnik.ClaudeUsageTray-<rehearsal version>-full.nupkg`,
+    channel `win`
+  - `artifacts/rehearsal/feed-staging/` containing exactly four files: the official `1.0.0` `win`
+    full package with a `releases.win.json` that lists only it, and the `2.0.0-alpha.1` `win-beta`
+    full package with a `releases.win-beta.json` that lists only it
+  - `artifacts/rehearsal/official/`: the recovery kit (Step 6)
 
-- [ ] **Step 1: Record the starting state** to `artifacts/rehearsal/state-before.txt`: the
-  `<version>` and `<channel>` lines of `%LOCALAPPDATA%\WusTechnik.ClaudeUsageTray\current\sq.version`,
-  the `Run` value `ClaudeUsageTray` under `HKCU:\Software\Microsoft\Windows\CurrentVersion\Run`, the
-  Start Menu shortcut path and target, the uninstall key name under
-  `HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall`, and whether `useBetaReleases` in
-  `%APPDATA%\ClaudeUsageTray\settings.json` is absent, `null`, `true` or `false`. Copy
-  `settings.json` to `artifacts/rehearsal/backup/settings.json`.
+- [ ] **Step 1: Read the installed version** (read-only):
+  `Select-String '<version>|<channel>' "$env:LOCALAPPDATA\WusTechnik.ClaudeUsageTray\current\sq.version"`.
+  The rehearsal version is the next patch after it with `-alpha.1`. If the tray menu currently
+  offers *Restart to update*, tell the project owner: they apply that update first, and this step
+  is repeated.
 
-- [ ] **Step 2: Create the worktree and make the one change.** In `UpdateCheck.CreateManager`, when
-  environment variable `CUT_REHEARSAL_FEED` names an existing directory, use
-  `new SimpleFileSource(new DirectoryInfo(path))` instead of the `GithubSource`; options unchanged.
-  Nothing else changes.
+- [ ] **Step 2: Create the worktree from `v1.0.0` and make the one change.** In
+  `UpdateCheck.CreateManager`, replace the `GithubSource` with
+  `new SimpleFileSource(new DirectoryInfo(feed))` where `feed` is
+  `Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClaudeUsageTrayRehearsal", "feed")`;
+  when that directory does not exist, throw. Options unchanged. Every manager in the app is built
+  through `CreateManager`, so this one place covers all paths. Nothing else changes.
 
 - [ ] **Step 3: Verify the change does not disturb the suite.**
 
   Run (in the worktree): `dotnet test --configuration Release`
-  Expected: two `Bestanden!` lines, `Fehler:     0`.
+  Expected: exit code 0, both assemblies `Fehler:     0`.
 
-- [ ] **Step 4: Publish and pack the .NET rehearsal build** (in the worktree):
+- [ ] **Step 4: Publish and pack the .NET rehearsal build** (in the worktree, output to the main
+  checkout's `artifacts/rehearsal/dotnet-pkg`):
 
   ```powershell
   dotnet publish src/ClaudeUsageTray -c Release -r win-x64 --self-contained -o artifacts\publish
   dnx --yes vpk --version 1.2.0 pack --packId WusTechnik.ClaudeUsageTray --packTitle "Claude Usage Tray" `
-    --packAuthors "W&amp;S Technik GmbH" --packVersion 1.0.2-alpha.1 --packDir artifacts\publish `
-    --mainExe ClaudeUsageTray.exe --icon src\ClaudeUsageTray\app.ico --channel win --outputDir artifacts\dotnet-pkg
+    --packAuthors "W&amp;S Technik GmbH" --packVersion <rehearsal version> --packDir artifacts\publish `
+    --mainExe ClaudeUsageTray.exe --icon src\ClaudeUsageTray\app.ico --channel win --outputDir <main checkout>\artifacts\rehearsal\dotnet-pkg
   ```
-  Expected: `artifacts\dotnet-pkg\WusTechnik.ClaudeUsageTray-1.0.2-alpha.1-full.nupkg` exists.
+  Expected: the full nupkg exists. Channel `win` on purpose: the first direction must start from a
+  stable-ring install so the opt-in is observable. This deviates from "preserve the installed
+  channel" in `AGENTS.md` deliberately; whether `Update.exe apply` accepts it is checked in Task 6
+  Step 3 and recorded as a bootstrap result, not as a gate result. Commit the change locally in the
+  worktree (`git add src/ClaudeUsageTray/UpdateCheck.cs`,
+  `git commit -m "spike: read updates from the local rehearsal feed"`). Do not push this branch.
 
-- [ ] **Step 5: Build the feed from an empty directory** (main checkout):
+- [ ] **Step 5: Pack the Rust build with release notes** (main checkout):
 
   ```powershell
-  Remove-Item artifacts\rehearsal\feed -Recurse -Force -ErrorAction SilentlyContinue
-  New-Item -ItemType Directory artifacts\rehearsal\feed, artifacts\rehearsal\rust-publish | Out-Null
-  gh release download v1.0.0 --dir artifacts\rehearsal\feed -p "WusTechnik.ClaudeUsageTray-1.0.0-full.nupkg" -p "releases.win.json"
   Copy-Item spikes\poc\target\release\ClaudeUsageTray.exe artifacts\rehearsal\rust-publish\
+  Set-Content artifacts\rehearsal\rust-notes.md "### Rehearsal`n`n- Rust spike build."
   dnx --yes vpk --version 1.2.0 pack --packId WusTechnik.ClaudeUsageTray --packTitle "Claude Usage Tray" `
     --packAuthors "W&amp;S Technik GmbH" --packVersion 2.0.0-alpha.1 --packDir artifacts\rehearsal\rust-publish `
-    --mainExe ClaudeUsageTray.exe --icon src\ClaudeUsageTray\app.ico --channel win-beta --outputDir artifacts\rehearsal\feed
-  Get-ChildItem artifacts\rehearsal\feed | Select-Object Name, Length
+    --mainExe ClaudeUsageTray.exe --releaseNotes artifacts\rehearsal\rust-notes.md `
+    --icon src\ClaudeUsageTray\app.ico --channel win-beta --outputDir artifacts\rehearsal\rust-pkg
   ```
-  Expected listing: the `1.0.0` full package, `releases.win.json`, the `2.0.0-alpha.1` `win-beta`
-  full package, `releases.win-beta.json`, and the Setup/Portable files `vpk` adds — no other
-  version. If `releases.win.json` from the release lists packages that are not in the directory,
-  record it; a missing delta must only cause a fallback to the full package.
+  Expected: the `2.0.0-alpha.1` `win-beta` full nupkg and `releases.win-beta.json`. Extract
+  `lib/app/ClaudeUsageTray.exe` from the nupkg (it is a zip) into a temporary directory and compare
+  its SHA-256 with the hash from Task 4 Step 11. Expected: identical. A mismatch means a stale
+  binary was packed: rebuild and repack.
 
-- [ ] **Step 6: Nothing to commit from the main checkout** (`artifacts/` is ignored). In the
-  worktree, commit locally: `git commit -am "spike: allow a local update feed for the rehearsal"`.
-  Do not push this branch.
+- [ ] **Step 6: Download the recovery kit** into `artifacts/rehearsal/official/`:
+  - from release `v1.0.0`: `WusTechnik.ClaudeUsageTray-1.0.0-full.nupkg`, `releases.win.json`,
+    `WusTechnik.ClaudeUsageTray-win-Setup.exe`, `WusTechnik.ClaudeUsageTray-win-beta-Setup.exe`;
+  - from the newest release that carries a `win-beta` full package newer than `1.0.0` (today
+    `v1.0.1-beta.1`): that `…-win-beta-full.nupkg`;
+  - if the installed version from Step 1 is newer than `1.0.0`, also the full package of exactly
+    that version on the installed channel, when it is not already one of the above.
 
-### Task 6: The rehearsal, the installed shell checks, and the restore
+  Use `gh release download <tag> --dir … -p <pattern>`. List the directory with sizes.
 
-This task stops and replaces the project owner's running tray app for its duration.
-**Ask the project owner for a go-ahead immediately before Step 1, naming that consequence.**
+- [ ] **Step 7: Assemble and validate the feed.** Copy into `feed-staging` only: the official
+  `1.0.0` full nupkg; the Rust `2.0.0-alpha.1` `win-beta` full nupkg; `releases.win-beta.json` from
+  `rust-pkg`; and a `releases.win.json` derived from the official one by keeping only the asset
+  entry whose file name is the `1.0.0` full nupkg, fields unchanged. Then, for both index files,
+  check every listed asset: the file exists in `feed-staging`, and its size and hash equal the
+  index's values.
+  Expected: each index lists exactly one asset and both checks pass. Record in the findings that
+  the official index was reduced to one entry, and what it listed originally.
+
+### Task 6: The rehearsal on the real install
+
+This task replaces the project owner's running tray app for its duration (about an hour).
 
 **Files:**
+- Create (untracked): `artifacts/rehearsal/state-before.txt`, `artifacts/rehearsal/backup/`
 - Modify: the findings file (sections *Update rehearsal* and *Shell*)
 
 **Interfaces:**
-- Consumes: the packages and feed from Task 5, `state-before.txt`.
-- Produces: the recorded outcome of each direction and each shell check.
+- Consumes: everything Task 5 produced.
+- Produces: the recorded outcome of the bootstrap, each direction, each shell check, and the
+  restore.
 
-The post-check, run after each direction and written into the findings as one row per item: the
-`<version>` and `<channel>` in `current\sq.version`; `settings.json` byte-identical to the backup
-(`Get-FileHash`) unless the step itself changed a setting through the app, in which case only that
-key differs; the Start Menu shortcut exists and starts the app; the `Run` value points at
-`current\ClaudeUsageTray.exe`; a second launch exits immediately; the uninstall entry is present
-with the new version.
+**Recovery table.** Enter it from any step that fails or is aborted; work down from the row that
+describes the install now. Every row ends with "remove the feed directory, restore the settings
+backup (or delete `settings.json` if none existed before), relaunch detached, tell the project
+owner the end state".
 
-- [ ] **Step 1: Install the starting point.** Set the feed for the user session so both builds see
-  it: `[Environment]::SetEnvironmentVariable('CUT_REHEARSAL_FEED', (Resolve-Path artifacts\rehearsal\feed).Path, 'User')`.
-  Then `Stop-Process -Name ClaudeUsageTray -Force`;
-  `& "$env:LOCALAPPDATA\WusTechnik.ClaudeUsageTray\Update.exe" apply --package <path to the 1.0.2-alpha.1 nupkg>`;
-  relaunch detached (Global Constraints). Explorer passes user environment variables to new
-  processes only after it has seen the change; if the app does not see the feed, sign out and in
-  once and record that.
-  Expected: `sq.version` reads `1.0.2-alpha.1` and channel `win`. This apply is installation of the
-  starting point, not part of the test.
+| The install is now | Action |
+|---|---|
+| untouched (nothing applied yet) | nothing else |
+| the .NET rehearsal build | `Update.exe apply` the recorded official package if its version is higher than the rehearsal version; otherwise uninstall and reinstall from the recorded channel's official `Setup.exe` in the recovery kit, **after asking the project owner** |
+| the Rust spike | in the spike choose `Ring: stable`, `Check and stage`, `Restart to update` to return to official `1.0.0`, then continue with the next row; if that does not work, uninstall and reinstall as in the row above, **after asking the project owner** |
+| official `1.0.0` on `win` | the restore in Step 9 |
+| not starting at all | `Update.exe`'s log under `%LOCALAPPDATA%\WusTechnik.ClaudeUsageTray\` goes into the findings; uninstall and reinstall as above, **after asking the project owner** |
 
-- [ ] **Step 2: Direction 1 — .NET to Rust through the app.** In the running .NET tray: Settings →
-  About → tick *Use beta releases*, Save; reopen Settings → About → the refresh button.
-  Expected: it reports `2.0.0-alpha.1 ready to install`. Then *Update now* → *Update and restart*.
-  Expected: the Rust tray starts on its own (four icons). Run the post-check; expected version
-  `2.0.0-alpha.1`, channel `win-beta`, and `useBetaReleases: true` the only settings difference.
-  **If the check finds nothing, the download fails, or the Rust build does not start: record the
-  exact behaviour and `Update.exe`'s log under `%LOCALAPPDATA%\WusTechnik.ClaudeUsageTray\`, go to
-  Step 5 (restore), and the gate has failed.**
+**Post-check**, run where a step says so, one findings row per item: `<version>` and `<channel>` in
+`current\sq.version`; the contents of `packages\` (names only); `settings.json` compared with the
+checkpoint the step names (`Get-FileHash`); the Start Menu shortcut exists and its target is
+`current\ClaudeUsageTray.exe`; the `Run` value is present and points at
+`current\ClaudeUsageTray.exe` if `runAtStartup` in the recorded settings is true or absent, and
+absent if it is false; the uninstall entry exists and shows the installed version. Do **not** start
+a second instance or click the shortcut as part of the post-check unless `packages\` holds nothing
+newer than the installed version.
 
-- [ ] **Step 3: Installed shell checks.** On the installed Rust build, record pass or fail for each:
+- [ ] **Step 1: Agree the end state, then get the go-ahead.** Read the current state (version,
+  channel, `useBetaReleases` as absent / `null` / `true` / `false`) and tell the project owner
+  which row applies:
+
+  | Starting state | End state after the restore |
+  |---|---|
+  | `useBetaReleases` is `false` | official `1.0.0` on `win`, settings file restored byte for byte — the stable ring that setting was already heading for |
+  | channel `win-beta` (setting absent, `null` or `true`), version `1.0.0` | the newest official beta (today `1.0.1-beta.1`) on `win-beta`, settings restored byte for byte — a newer version on the same ring, which the updater would have installed anyway |
+  | channel `win-beta`, version newer than `1.0.0` | exactly that version on `win-beta`, settings restored byte for byte |
+  | channel `win` | exactly the recorded version on `win`, settings restored byte for byte |
+
+  **Ask: "The rehearsal will replace your running tray for about an hour and end in <row>. Go
+  ahead?"** Do not continue without a yes.
+
+- [ ] **Step 2: Snapshot and prepare — still nothing applied.** Write `state-before.txt`: version,
+  channel, the names in `packages\`, the `Run` value (or "absent"), the Start Menu shortcut path and
+  target, the uninstall key name and its version, whether `settings.json` exists and its
+  `useBetaReleases` state. Copy `settings.json` to `backup\` if it exists. If `packages\` holds a
+  package newer than the installed version, stop: the project owner applies or discards it first.
+  Create `%LOCALAPPDATA%\ClaudeUsageTrayRehearsal\feed` fresh from `feed-staging` and list it.
+
+- [ ] **Step 3: Bootstrap — install the starting point.** `Stop-Process -Name ClaudeUsageTray
+  -Force`. Set `"useBetaReleases": false` in `settings.json` (create the file with only that key if
+  none exists) — with a `win` manifest this means the stable ring with no downgrade, so the launch
+  check finds nothing. Then
+  `& "$env:LOCALAPPDATA\WusTechnik.ClaudeUsageTray\Update.exe" apply --package <the .NET rehearsal nupkg>`
+  and relaunch detached.
+  Expected: `sq.version` reads the rehearsal version on channel `win`. Record this as the
+  **bootstrap result**. If the apply is refused (for example because of the channel change), record
+  the message, go to the recovery table, and report: the gate was not reached, which is not the same
+  as a failed gate.
+
+- [ ] **Step 4: Confirm a quiet start.** In the tray: Settings → About → the refresh button.
+  Expected: `up to date`, *Update now* disabled, and `packages\` holds nothing newer than the
+  rehearsal version. Close the dialog with Cancel. Copy `settings.json` to
+  `backup\checkpoint-a.json`.
+
+- [ ] **Step 5: Direction 1 — .NET to Rust through the app.** Settings → About → tick *Use beta
+  releases* → Save. Copy `settings.json` to `backup\checkpoint-b.json` (the app re-writes the whole
+  file on save, so this is the comparison point from here on). Reopen Settings → About → refresh.
+  Expected: `2.0.0-alpha.1 ready to install`; `packages\` now holds the `2.0.0-alpha.1` `win-beta`
+  full package. Then *Update now* → the dialog shows the rehearsal notes → *Update and restart*.
+  Expected: within 60 s the Rust tray appears on its own (four icons), without a manual relaunch.
+  Run the post-check against `checkpoint-b.json`; expected version `2.0.0-alpha.1`, channel
+  `win-beta`, settings identical to checkpoint B.
+  **Any deviation — nothing offered, download failed, the Rust build did not come up by itself —
+  is recorded exactly, with `Update.exe`'s log; direction 1 has failed; go to the recovery table.**
+
+- [ ] **Step 6: Installed shell checks.** On the installed Rust build, record pass, fail or *not
+  performed* for each:
   1. all four icons visible, each with its own tooltip, with no window open;
   2. `Test: worker wake-up` changes a tooltip after 2 s; the 30 s counter advances over 2 minutes
      with no window open;
-  3. popup opens above the cursor, closes on click elsewhere, reopens — 10 times in a row;
-  4. on a second monitor with a different scaling factor (if one is connected; otherwise change the
-     primary's scaling and re-test, and record that only one monitor was available): popup placed
-     on the cursor's monitor, text sharp, not clipped;
+  3. popup opens above the cursor, reaches its height cap and scrolls, closes on click elsewhere,
+     reopens — 10 times in a row;
+  4. scaling: at 100 % and 150 % on the attached monitor, popup placed correctly, text sharp, not
+     clipped. Placement across two monitors with *different* scaling factors: perform it if a
+     second monitor is attached; otherwise record **not performed** — it is not a pass, and the
+     project owner decides in Task 7 whether it must be done before plan 3;
   5. `Test: cycle glyphs`: `5`, `7` and `—` legible at the real tray size at 100 % and 150 %
-     scaling — take a screenshot of the tray for the findings;
+     scaling — save a screenshot of the tray area to `docs/superpowers/specs/assets/` for the
+     findings (tray area only, nothing else on screen in the crop);
   6. `Test: toast`: the toast appears under the name *Claude Usage Tray*; after its banner has timed
      out, clicking it in Action Center opens the popup;
-  7. working-set memory with no window open (`Get-Process ClaudeUsageTray | Select WS`) and CPU time
+  7. a second start of `current\ClaudeUsageTray.exe` exits at once and no second set of icons
+     appears (allowed here: `packages\` holds nothing newer);
+  8. working-set memory with no window open (`Get-Process ClaudeUsageTray | Select WS`) and CPU time
      after 10 idle minutes — recorded, not judged.
 
-- [ ] **Step 4: Direction 2 — Rust back to .NET through the app.** In the Rust tray menu:
-  `Ring: stable`, then `Check and stage`.
-  Expected tooltip: `staged 1.0.0`. Then `Restart to update`.
-  Expected: the official 1.0.0 .NET tray starts. Run the post-check; expected version `1.0.0`,
-  channel `win`. Because the Rust spike never writes settings, `settings.json` still says
-  `useBetaReleases: true` from Step 2 — that is expected here and corrected in Step 5.
-  **If this direction fails, record it; the gate has failed. Restore with Step 5.**
+- [ ] **Step 7: Direction 2 — Rust back to .NET through the app.** First, so the returning official
+  build finds nothing on the live feed: set `"useBetaReleases": false` in `settings.json` by hand
+  (the spike does not read the file) and copy the file to `backup\checkpoint-c.json`. Then in the
+  Rust tray menu: `Ring: stable`, `Check and stage`.
+  Expected tooltip: `· ring win · staged 1.0.0`; `packages\` holds the official `1.0.0` full
+  package. Then `Restart to update`.
+  Expected: within 60 s the official 1.0.0 .NET tray appears on its own. Run the post-check against
+  `checkpoint-c.json`; expected version `1.0.0`, channel `win`, settings identical to checkpoint C,
+  and after 2 minutes `packages\` still holds nothing newer than `1.0.0`.
+  **Any deviation is recorded exactly; direction 2 has failed; go to the recovery table.**
 
-- [ ] **Step 5: Restore the real install.** Remove the feed variable:
-  `[Environment]::SetEnvironmentVariable('CUT_REHEARSAL_FEED', $null, 'User')`. Stop the tray, copy
-  `artifacts\rehearsal\backup\settings.json` back over `%APPDATA%\ClaudeUsageTray\settings.json`.
-  If the install is not on an official build (a failed direction), reinstall the official package
-  named in `state-before.txt` from its GitHub release with `Update.exe apply` if it is a higher
-  version than what is installed, otherwise with that release's `Setup.exe` after uninstalling —
-  and **ask the project owner before uninstalling.** Then return to the recorded ring: if
-  `state-before.txt` says channel `win-beta`, run the official
-  `ClaudeUsageTraySetup.exe --ring beta` (it writes `useBetaReleases` and restarts the tray; the
-  move completes on the next *Restart to update*). Relaunch detached.
-  Expected: the tray runs an official build; after its next update check the version and channel
-  match `state-before.txt` or are newer on the same ring. Tell the project owner the exact end state.
+- [ ] **Step 8: Remove the rehearsal feed.**
+  `Remove-Item "$env:LOCALAPPDATA\ClaudeUsageTrayRehearsal" -Recurse -Force`.
 
-- [ ] **Step 6: Commit the findings.**
-  `git add docs/superpowers/specs/2026-12-28-rust-rewrite-spike-findings.md` then
+- [ ] **Step 9: Restore to the agreed end state.** `Stop-Process -Name ClaudeUsageTray -Force`.
+  Then, by the row agreed in Step 1:
+  - end state `1.0.0` on `win`: nothing to apply;
+  - any other end state: `Update.exe apply --package <the official package for that row from the
+    recovery kit>`. If the apply is refused, record it and tell the project owner what is and is not
+    restored; when their recorded setting was `true`, the app's own updater will make the move on
+    its next check, and when it was absent or `null` they are asked whether to tick *Use beta
+    releases* themselves.
+
+  **Last**, after anything that can write the file: copy `backup\settings.json` over
+  `%APPDATA%\ClaudeUsageTray\settings.json` (or delete the file if none existed before) and confirm
+  with `Get-FileHash` that it equals the backup. Relaunch detached. Compare with `state-before.txt`
+  and tell the project owner the exact end state: version, channel, settings identical or not.
+
+- [ ] **Step 10: Commit the findings.** `git add` the findings file and any screenshot by name, then
   `git commit -m "spike: record the update rehearsal and shell findings"`.
 
 ### Task 7: Verdict
 
 **Files:**
-- Modify: the findings file (section *Verdict*)
+- Modify: the findings file (sections *Not proven by this gate* and *Verdict*)
 
-- [ ] **Step 1: Write the verdict** as three lines, each *passed*, *failed* or *passed with
-  limitation (stated)*: update path .NET → Rust; update path Rust → .NET; shell on Slint. Then list:
-  the crate versions to pin; every API name plans 2–5 must use; every limitation found; every
-  README-versus-code difference noticed along the way.
+- [ ] **Step 1: Write *Not proven by this gate*,** each with the plan that must cover it: a Rust
+  opt-out that is persisted in settings (plan 3); the same-version move between channels (plan 3);
+  stable `win` to a Rust build on `win` (plan 5, first stable promotion rehearsal); discovery and
+  pre-release filtering on the real GitHub source (plan 5, first beta); delta packages (plan 5); a
+  fresh install of the Rust build from `Setup.exe` (plan 5); Rust's own startup registration and
+  uninstall hook — the `Run` value and uninstall entry seen in Task 6 were inherited from the .NET
+  install (plan 3); the unmodified official 1.0.0 as the starting point — the rehearsal used a
+  1.0.0 build with a changed feed, which the spec allows (plan 5, first beta).
 
-- [ ] **Step 2: Remove the worktree of `spike/update-rehearsal-1x`** and delete that local branch.
+- [ ] **Step 2: Write the verdict** as four lines, each *passed*, *failed* or *not reached*:
+  bootstrap; update path .NET → Rust; update path Rust → .NET; shell on Slint. A shell item marked
+  *not performed* is listed under the shell line and does not make it *passed* by itself. Then
+  list: the crate versions to pin; every API name plans 2–5 must use; every limitation found; every
+  README-versus-code difference noticed along the way. The only limitation that is acceptable
+  without the project owner's decision is the changed feed of the .NET rehearsal build; everything
+  else is put to them.
+
+- [ ] **Step 3: Remove the worktree of `spike/update-rehearsal-1x`** and delete that local branch.
   Leave `spikes/poc` and `spike-build.yml` in place on `2.0-rust`; the first task of plan 2 removes
   them when the real workspace is created.
 
-- [ ] **Step 3: Commit and report.** `git commit -am "spike: verdict"`. Report the verdict to the
-  project owner. **A failed line stops the project until they decide; do not start plan 2.**
+- [ ] **Step 4: Commit and report.** `git add` the findings file by name, then
+  `git commit -m "spike: verdict"`. Report the verdict to the project owner. **A line that is not
+  *passed* stops the project until they decide; do not start plan 2.**
