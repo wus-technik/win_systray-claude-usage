@@ -168,6 +168,16 @@ call still returns `Ok`. That it accepts these arguments across a 1.x/2.0 switch
 
 ## Update rehearsal
 
+### Preparation
+
+| Rehearsal package (full) | Channel | SHA-256 | Built from |
+|---|---|---|---|
+| `WusTechnik.ClaudeUsageTray-1.0.2-alpha.1-full.nupkg` (.NET) | `win` | `BBC3713F4FD35DA4E217B6E4CEE23053B1713B091E2015C92EF66CD40452D7CC` | `3dad776` on the local, unpushed branch `spike/update-rehearsal-1x` (tag `v1.0.0` plus the local-feed change) |
+| `WusTechnik.ClaudeUsageTray-2.0.0-alpha.1-win-beta-full.nupkg` (Rust) | `win-beta` | `9DB2182ECF84F1116AAA03F608E8018CEA73960F44DB6D0871116A73598DF1F6` | `6d7b719` (the exe under *Shell*, *Packaged binary*) |
+
+The official `releases.win.json` of `v1.0.0` listed two assets, the `1.0.0` `Full` and `Delta`
+packages. The rehearsal feed's copy keeps only the `Full` entry, with its fields unchanged.
+
 ## Shell
 
 GNU build, Windows 11, one monitor at scale 1.0 (work area 1920x1152), tray icon size 16 px.
@@ -186,8 +196,9 @@ crate was swapped or upgraded.
   `SetWindowPos` once the window exists. Read from winit's source; no second monitor or other scale
   was run.
 - **Taking the focus needs a fallback.** A popup that never has the focus cannot close by losing it.
-  If `SetForegroundWindow` is refused, the app calls winit's `focus_window()`, which gets the
-  foreground by sending a synthetic ALT key press. The fallback has not been run.
+  If `SetForegroundWindow` is refused, the app calls winit's `focus_window()`, which attempts to
+  take the foreground by sending a synthetic ALT key press and calling `SetForegroundWindow` again.
+  The fallback has not been run.
 - **The left-click toggle is app code.** `tray-icon` shows the menu on either button by default; the
   left button is switched off for it. A click on an icon is expected to take the popup's focus before
   the button comes up, so the app notes on button-down whether this click closes a popup, and does
@@ -209,7 +220,7 @@ All of them predate the second placement and the focus fallback.
 |---|---|
 | Four icons with distinct tooltips | **awaiting the check by a person** (all four are created without an error) |
 | Glyph cycling | **awaiting the check by a person** (the handler ran and logged no error) |
-| Popup size and clamping | **pass**: 320x1036 (90 % of the work area is 1036), actual window rectangle equal to the requested one, clamped at the right and bottom edges (1600,116), the left and top edges (0,0) and the top edge |
+| Popup size and clamping | **pass**: 320x1036 (90 % of the work area is 1036), actual window rectangle equal to the requested one, clamped at the right and bottom edges (1600,116), the left and top edges (0,0) and the top edge only (621,0) |
 | Popup above the cursor at the taskbar, and scrolling | **awaiting the check by a person** |
 | Popup closes on a click elsewhere | **awaiting the check by a person**. The close path ran ten times out of ten when a focus-lost message was sent to the popup's own window |
 | Popup reopens 10 times | **pass** for ten programmatic open/close cycles; by clicking: **awaiting the check by a person** |
