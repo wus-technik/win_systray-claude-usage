@@ -193,8 +193,10 @@ crate was swapped or upgraded.
 
 ### Development run
 
-`CUT_SPIKE_DEV=1`, beside the installed tray. Observed through the spike log and the process list,
-with temporary, uncommitted code that drove the app; nobody looked at the screen, clicked or typed.
+`CUT_SPIKE_DEV=1`. The installed tray was **not running** during these runs, so running beside it
+is not covered here (Task 3's run did cover it). Observed through the spike log and the process list,
+apart from the last run with temporary, uncommitted code that drove the app; nobody looked at the
+screen, clicked or typed.
 
 | Check | Result |
 |---|---|
@@ -206,7 +208,7 @@ with temporary, uncommitted code that drove the app; nobody looked at the screen
 | Popup reopens 10 times | **pass** for ten programmatic open/close cycles; by clicking: **awaiting the check by a person** |
 | Left-click toggle, including right after a focus loss | **pass** with synthetic tray events; with a real mouse: **awaiting the check by a person** |
 | Worker changes a tooltip after 2 s | **pass** for the wake-up arriving on the event loop with no window open; the tooltip text: **awaiting the check by a person** |
-| Counter advances over 2 minutes | see below |
+| Counter advances over 2 minutes | **pass** with the committed build and no popup ever opened: four 30 s ticks in 135 s; the tooltip text: **awaiting the check by a person** |
 | Toast and its click | **not run**: disabled in a development run; to be checked in the installed build |
 | `Quit` | **pass** for the process ending with exit code 0; icons disappearing: **awaiting the check by a person** |
 
@@ -219,6 +221,14 @@ Timings and limits:
   clicked. A tray click should carry the right to take the foreground; the toast click is to be
   watched.
 - Scale factors other than 1.0 and a second monitor were not exercised.
+- A `WM_QUIT` posted to the main thread from outside did not end the idle app; `Quit` in the menu
+  calls `quit_event_loop` and did end it. What logoff or shutdown do was not tried.
+
+### Packaged binary
+
+`spikes/poc/target/release/ClaudeUsageTray.exe`, built from commit `3fcb52a` with a clean working
+tree. SHA-256 `CE3428A9D20299A530EC9B3A663554BE5A3A736FC633D705A69C5F1CD3D5FC05`
+(46,070,034 bytes).
 
 ## Not proven by this gate
 
