@@ -24,16 +24,15 @@ the `vpk` 1.2.0 the release workflow packs with, and it builds.
 ### GNU result: builds and runs
 
 `stable-x86_64-pc-windows-gnu`, rustc 1.99.1, with a WinLibs MinGW-w64 (GCC 16.2.0) providing `gcc`
-and `windres`. `cargo build --release` succeeds without warnings, the exe exits 0 and prints
-`2.0.0-alpha.1`, and `cargo test --locked` passes (there are no tests).
+and `windres`. `cargo build --release` succeeds without warnings and `cargo test --locked` passes
+(11 tests).
 
-Checked in the release exe: ProductVersion `2.0.0-alpha.1`, exactly one `RT_MANIFEST` #1 resource
+Checked in the first spike's release exe (not re-checked in later builds): ProductVersion `2.0.0-alpha.1`, exactly one `RT_MANIFEST` #1 resource
 with `PerMonitorV2` and Common-Controls 6, which `CreateActCtx` accepts, and an extractable 32x32
 icon. Not yet checked by eye: the icon in Explorer.
 
-What this does not show: nothing calls into `tray-icon` or `windows`, and the Slint component is
-compiled but never instantiated, so linking and running those on GNU is only proven once later tasks
-use them.
+`tray-icon`, the Win32 part of `windows` and the Slint popup link and have run on GNU in the
+development runs under *Shell*. The WinRT toast code links but has never run.
 
 ### MSVC result: **pending**
 
@@ -43,7 +42,7 @@ use them.
 
 | Target | Release exe |
 |---|---|
-| `x86_64-pc-windows-gnu` | 38,466,781 bytes (default release profile; 27,612,160 bytes after `strip`) |
+| `x86_64-pc-windows-gnu` | 46,074,619 bytes (default release profile; 32,605,184 bytes after `strip`) |
 | `x86_64-pc-windows-msvc` | pending |
 
 ### Workarounds
@@ -180,29 +179,37 @@ crate was swapped or upgraded.
 - **Slint's `unstable-winit-030` feature.** Focus loss, the native window handle and the
   skip-taskbar attribute are only reachable through it. Slint documents that module as removable in a
   minor release, so 2.0 has to pin Slint's minor version or accept that risk.
-- **Win32 next to Slint** for the cursor position, the monitor's work area and DPI, and
-  `SetForegroundWindow`.
+- **Win32 next to Slint** for the cursor position, the monitor's work area and DPI, placing the
+  window and taking the foreground.
+- **The popup has to be placed twice.** winit sizes a new window before it moves it, and a move to a
+  monitor with another scale rescales that size, so the app applies the rectangle again with
+  `SetWindowPos` once the window exists. Read from winit's source; no second monitor or other scale
+  was run.
+- **Taking the focus needs a fallback.** A popup that never has the focus cannot close by losing it.
+  If `SetForegroundWindow` is refused, the app calls winit's `focus_window()`, which gets the
+  foreground by sending a synthetic ALT key press. The fallback has not been run.
 - **The left-click toggle is app code.** `tray-icon` shows the menu on either button by default; the
-  left button is switched off for it. A click on an icon takes the popup's focus before the button
-  comes up, so the app notes on button-down whether this click closes a popup, and does not reopen it
-  on release.
+  left button is switched off for it. A click on an icon is expected to take the popup's focus before
+  the button comes up, so the app notes on button-down whether this click closes a popup, and does
+  not reopen it on release. Only synthetic events were run.
 - **Icons are app code.** `tray-icon` takes RGBA; `tiny-skia` and `ab_glyph` produce it. The three
   glyphs were inspected as enlarged PNGs at 16, 20, 24 and 32 px and are legible.
-- **Toast** uses `ToastNotificationManager` directly. The toast object is kept alive, and its click
-  arrives on a WinRT thread and is posted to the event loop.
+- **Toast** uses `ToastNotificationManager` directly. The code keeps the toast object alive and posts
+  the click, which WinRT delivers on another thread, to the event loop. The toast was never run.
 
 ### Development run
 
 `CUT_SPIKE_DEV=1`. The installed tray was **not running** during these runs, so running beside it
-is not covered here (Task 3's run did cover it). Observed through the spike log and the process list,
-apart from the last run with temporary, uncommitted code that drove the app; nobody looked at the
-screen, clicked or typed.
+is not covered here (Task 3's run did cover it). Observed through the spike log and the process list;
+nobody looked at the screen, clicked or typed. Two runs were probe builds, with temporary,
+uncommitted code that drove the app; the last one ran the committed build of that time, untouched.
+All of them predate the second placement and the focus fallback.
 
 | Check | Result |
 |---|---|
 | Four icons with distinct tooltips | **awaiting the check by a person** (all four are created without an error) |
 | Glyph cycling | **awaiting the check by a person** (the handler ran and logged no error) |
-| Popup size and clamping | **pass**: 320x1036 (90 % of the work area is 1036), actual window rectangle equal to the requested one, clamped at the right/top, left/top and top edges |
+| Popup size and clamping | **pass**: 320x1036 (90 % of the work area is 1036), actual window rectangle equal to the requested one, clamped at the right and bottom edges (1600,116), the left and top edges (0,0) and the top edge |
 | Popup above the cursor at the taskbar, and scrolling | **awaiting the check by a person** |
 | Popup closes on a click elsewhere | **awaiting the check by a person**. The close path ran ten times out of ten when a focus-lost message was sent to the popup's own window |
 | Popup reopens 10 times | **pass** for ten programmatic open/close cycles; by clicking: **awaiting the check by a person** |
@@ -210,19 +217,20 @@ screen, clicked or typed.
 | Worker changes a tooltip after 2 s | **pass** for the wake-up arriving on the event loop with no window open; the tooltip text: **awaiting the check by a person** |
 | Counter advances over 2 minutes | **pass** with the committed build and no popup ever opened: four 30 s ticks in 135 s; the tooltip text: **awaiting the check by a person** |
 | Toast and its click | **not run**: disabled in a development run; to be checked in the installed build |
-| `Quit` | **pass** for the process ending with exit code 0; icons disappearing: **awaiting the check by a person** |
+| `Quit` | **pass** in the probe builds only: the handler, called by the probe code, ended the process with exit code 0. The committed build was stopped by PID. The menu entry itself and icons disappearing: **awaiting the check by a person** |
 
 Timings and limits:
 
 - The first popup of a process took up to about 1.4 s from the open call to the window being there
   (140 ms in a second process); later ones about 0.1 to 0.15 s.
 - Windows can refuse `SetForegroundWindow`: in one run, started from a shell, neither popup got the
-  focus, and a popup that never had it cannot close by losing it. It stays on top until an icon is
-  clicked. A tray click should carry the right to take the foreground; the toast click is to be
-  watched.
+  focus, which led to the fallback above. A popup still without focus is logged; it stays on top
+  until an icon is clicked. A tray click should carry the right to take the foreground; the toast
+  click is to be watched.
 - Scale factors other than 1.0 and a second monitor were not exercised.
-- A `WM_QUIT` posted to the main thread from outside did not end the idle app; `Quit` in the menu
-  calls `quit_event_loop` and did end it. What logoff or shutdown do was not tried.
+- A `WM_QUIT` posted to the main thread from outside did not end the idle app. The `Quit` handler
+  calls `quit_event_loop`, which did end it in the probe builds. What logoff or shutdown do was not
+  tried.
 
 ### Packaged binary
 

@@ -11,7 +11,9 @@ use slint::{CloseRequestResponse, ComponentHandle, PhysicalPosition, PhysicalSiz
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect, SetForegroundWindow};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetCursorPos, GetForegroundWindow, GetWindowRect, SetForegroundWindow, SetWindowPos, SWP_NOACTIVATE, SWP_NOZORDER,
+};
 
 use crate::PopupWindow;
 
@@ -128,29 +130,53 @@ fn open(cursor: POINT, why: &str) {
     }
     POPUP.set(Some((generation, popup)));
     // The native window may only exist after another turn of the event loop.
-    slint::Timer::single_shot(Duration::from_millis(50), move || activate(generation));
+    slint::Timer::single_shot(Duration::from_millis(50), move || activate(generation, position, size));
 }
 
-/// Takes the focus, so that losing it can close the popup, and logs where the window ended up.
-fn activate(generation: u32) {
-    let hwnd = POPUP.with_borrow(|p| {
-        let (_, popup) = p.as_ref().filter(|(g, _)| *g == generation)?;
-        popup.window().with_winit_window(|w| match w.window_handle().map(|h| h.as_raw()) {
+/// Puts the window on its rectangle, takes the focus so that losing it can close the popup, and
+/// logs where the window ended up.
+fn activate(generation: u32, position: PhysicalPosition, size: PhysicalSize) {
+    let popup = POPUP.with_borrow(|p| p.as_ref().filter(|(g, _)| *g == generation).map(|(_, popup)| popup.clone_strong()));
+    let Some(popup) = popup else {
+        return; // closed already
+    };
+    let hwnd = popup
+        .window()
+        .with_winit_window(|w| match w.window_handle().map(|h| h.as_raw()) {
             Ok(RawWindowHandle::Win32(h)) => Some(HWND(h.hwnd.get() as *mut _)),
             _ => None,
-        })?
-    });
+        })
+        .flatten();
     let Some(hwnd) = hwnd else {
-        log::warn!("popup {generation}: no native window to activate (closed already, or not created)");
+        log::warn!("popup {generation}: no native window to activate");
         return;
     };
+    // winit sizes a new window before it moves it, so a move to a monitor with another scale
+    // rescales the size. The window is on its monitor now: apply the rectangle once more.
+    // SAFETY: `hwnd` belongs to the popup, which this thread owns and keeps alive here.
+    let placed = unsafe {
+        SetWindowPos(hwnd, None, position.x, position.y, size.width as i32, size.height as i32, SWP_NOZORDER | SWP_NOACTIVATE)
+    };
+    if let Err(e) = placed {
+        log::error!("placing popup {generation} failed: {e}");
+    }
     let mut rect = RECT::default();
-    // SAFETY: `hwnd` belongs to the popup, which this thread owns; `rect` is a local.
-    unsafe {
-        let foreground = SetForegroundWindow(hwnd).as_bool();
-        match GetWindowRect(hwnd, &mut rect) {
-            Ok(()) => log::info!("popup {generation} window rectangle {}, foreground {foreground}", describe(rect)),
-            Err(e) => log::error!("reading the popup rectangle failed: {e}"),
+    // SAFETY: as above; `rect` is a local.
+    match unsafe { GetWindowRect(hwnd, &mut rect) } {
+        Ok(()) => log::info!("popup {generation} window rectangle {}", describe(rect)),
+        Err(e) => log::error!("reading the popup rectangle failed: {e}"),
+    }
+
+    // SAFETY: as above.
+    let accepted = unsafe { SetForegroundWindow(hwnd) }.as_bool();
+    log::info!("popup {generation} SetForegroundWindow: {accepted}");
+    if !accepted {
+        popup.window().with_winit_window(|w| w.focus_window());
+        // SAFETY: no arguments.
+        let foreground = unsafe { GetForegroundWindow() } == hwnd;
+        log::info!("popup {generation} focus_window: foreground {foreground}");
+        if !foreground {
+            log::warn!("popup {generation} has no focus: a click elsewhere will not close it");
         }
     }
 }
@@ -167,4 +193,17 @@ fn place(cursor: POINT, work: RECT, scale: f32) -> (PhysicalPosition, PhysicalSi
 
 fn describe(r: RECT) -> String {
     format!("{},{} {}x{}", r.left, r.top, r.right - r.left, r.bottom - r.top)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_150_percent_monitor_left_of_the_primary_gets_a_scaled_clamped_rectangle() {
+        let work = RECT { left: -2560, top: -200, right: 0, bottom: 1240 };
+        let (position, size) = place(POINT { x: -10, y: 1270 }, work, 1.5);
+        assert_eq!((size.width, size.height), (480, 1296));
+        assert_eq!((position.x, position.y), (-480, -56));
+    }
 }
