@@ -1,0 +1,30 @@
+name: Spike build
+
+on:
+  push:
+    branches:
+      - "2.0-rust"
+    paths:
+      - "spikes/**"
+      - ".github/workflows/spike-build.yml"
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build
+        run: cargo build --release --locked --target x86_64-pc-windows-msvc --manifest-path spikes/poc/Cargo.toml
+
+      - name: Test
+        run: cargo test --locked --target x86_64-pc-windows-msvc --manifest-path spikes/poc/Cargo.toml
+
+      - name: Upload executable
+        uses: actions/upload-artifact@v7
+        with:
+          name: ClaudeUsageTray-msvc
+          path: spikes/poc/target/x86_64-pc-windows-msvc/release/ClaudeUsageTray.exe
+          if-no-files-found: error

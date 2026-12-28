@@ -38,3 +38,6 @@ artifacts/
 
 # Visual brainstorming companion scratch files
 .superpowers/
+
+# Rust build output of the throwaway spikes
+spikes/**/target/

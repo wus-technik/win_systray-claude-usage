@@ -1,0 +1,19 @@
+[package]
+name = "cut-poc"
+version = "2.0.0-alpha.1"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "ClaudeUsageTray"
+path = "src/main.rs"
+
+[dependencies]
+slint = "1.19.1"
+tray-icon = "0.29.0"
+velopack = "=1.2.0"
+windows = "0.101.0"
+
+[build-dependencies]
+slint-build = "1.19.1"
+winresource = "0.1.34"
