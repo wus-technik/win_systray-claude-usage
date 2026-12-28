@@ -206,6 +206,28 @@ public sealed class Settings
     [JsonConverter(typeof(TolerantUsageNotificationsConverter))]
     public UsageNotificationSettings CodexNotifications { get; set; } = new();
 
+    /// <summary>Takes over every value the settings dialog can edit from a draft it returned. The two
+    /// path overrides are file-only and re-read at launch, so they keep their live values.
+    ///
+    /// Lives here rather than in the tray so a test can hold it to "every property but those two":
+    /// a hand-written list in the UI layer is how the weekly reset anchor was once validated by the
+    /// dialog and then never saved.</summary>
+    public void ApplyEdits(Settings edited)
+    {
+        DisplayMode = edited.DisplayMode;
+        CodexDisplayMode = edited.CodexDisplayMode;
+        CodexNotifications = edited.CodexNotifications;
+        Thresholds = edited.Thresholds;
+        StalenessMinutes = edited.StalenessMinutes;
+        DesktopStalenessHours = edited.DesktopStalenessHours;
+        WeeklyResetAnchor = edited.WeeklyResetAnchor;
+        PaceColors = edited.PaceColors;
+        RunAtStartup = edited.RunAtStartup;
+        UseBetaReleases = edited.UseBetaReleases;
+        StatusSources = edited.StatusSources;
+        UsageNotifications = edited.UsageNotifications;
+    }
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true,

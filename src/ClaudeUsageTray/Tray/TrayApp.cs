@@ -736,17 +736,7 @@ public sealed class TrayApp : ApplicationContext
             edited.RunAtStartup = TryIsStartupEnabled();
         }
 
-        _settings.DisplayMode = edited.DisplayMode;
-        _settings.CodexDisplayMode = edited.CodexDisplayMode;
-        _settings.CodexNotifications = edited.CodexNotifications;
-        _settings.Thresholds = edited.Thresholds;
-        _settings.StalenessMinutes = edited.StalenessMinutes;
-        _settings.DesktopStalenessHours = edited.DesktopStalenessHours;
-        _settings.PaceColors = edited.PaceColors;
-        _settings.RunAtStartup = edited.RunAtStartup;
-        _settings.UseBetaReleases = edited.UseBetaReleases;
-        _settings.StatusSources = edited.StatusSources;
-        _settings.UsageNotifications = edited.UsageNotifications;
+        _settings.ApplyEdits(edited);
 
         // Takes effect on the next check rather than at the next launch. A no-op when unchanged, so
         // saving unrelated edits never discards a staged update.
