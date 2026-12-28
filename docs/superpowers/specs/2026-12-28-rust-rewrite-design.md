@@ -1,8 +1,9 @@
 # Rust rewrite (2.0) — design
 
 Status: approved by the project owner on 2026-12-28, then revised the same day after an independent
-review (`docs/superpowers/reviews/2026-12-28-rust-rewrite-design.md`). The revision is awaiting the
-project owner's approval; the point marked **Open — project owner** is theirs to decide.
+review (`docs/superpowers/reviews/2026-12-28-rust-rewrite-design.md`). The project owner decided the
+two points the review left open (the weekly reset defect and PAC support); the revision as a whole
+is awaiting their approval.
 
 ## Intent
 
@@ -244,11 +245,8 @@ functions in `core`; the dialog binds to them.
 - Each transport must work behind what the .NET client handled on managed company machines.
   Acceptance conditions, checked on an installed build: a private root CA from the Windows
   certificate store; an explicitly configured system proxy; the proxy bypass list.
-- **Proxy auto-config (PAC) scripts — Open — project owner.** .NET resolves PAC scripts; common Rust
-  HTTP crates read the static system proxy but not PAC. Proposal: PAC support is required only if
-  machines that run this app use it; otherwise the gap is documented in the release notes of the
-  first beta. If it is required, the builder uses Windows' own HTTP stack (WinHTTP) for the tray and
-  launcher transports instead of a Rust HTTP crate.
+- Proxy auto-config (PAC) scripts are not supported in 2.0. The project owner decided on 2026-12-28
+  that they are not needed. The release notes of the first beta say so.
 
 ### Notifications
 
