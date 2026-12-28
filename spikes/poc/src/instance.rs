@@ -23,9 +23,10 @@ impl Drop for Guard {
 
 /// `None` when the name is already taken, or the mutex cannot be opened at all.
 pub fn try_acquire(name: &str) -> Option<Guard> {
+    let name = HSTRING::from(name);
     // SAFETY: the name outlives the call; GetLastError directly follows it.
     let (guard, existed) = unsafe {
-        let handle = CreateMutexW(None, false, &HSTRING::from(name)).ok()?;
+        let handle = CreateMutexW(None, false, &name).ok()?;
         (Guard(handle), GetLastError() == ERROR_ALREADY_EXISTS)
     };
     (!existed).then_some(guard)

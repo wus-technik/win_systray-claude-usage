@@ -9,14 +9,22 @@ name = "ClaudeUsageTray"
 path = "src/main.rs"
 
 [dependencies]
-slint = "1.19.1"
+slint = { version = "1.19.1", features = ["unstable-winit-030"] }
 tray-icon = "0.29.0"
 velopack = "=1.2.0"
+tiny-skia = "0.12.0"
+ab_glyph = "0.2.33"
 windows = { version = "0.101.0", features = [
+    "Data_Xml_Dom",
+    "Foundation",
+    "UI_Notifications",
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
     "Win32_Security",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 log = "0.4"
 

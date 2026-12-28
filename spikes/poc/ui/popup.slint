@@ -1,0 +1,18 @@
+import { ScrollView, VerticalBox } from "std-widgets.slint";
+
+export component PopupWindow inherits Window {
+    no-frame: true;
+    always-on-top: true;
+    title: "Spike popup";
+
+    ScrollView {
+        VerticalLayout {
+            padding: 8px;
+            for row in 60: Text {
+                height: 22px;
+                vertical-alignment: center;
+                text: "Spike popup row \{row + 1} of 60";
+            }
+        }
+    }
+}

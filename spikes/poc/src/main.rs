@@ -1,18 +1,26 @@
 // A tray app has no console. Not for the test harness, which reports on one.
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
+mod icon;
 mod instance;
 mod logger;
+mod popup;
 mod ring;
+mod toast;
 mod update;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
+use std::time::Duration;
 
+use slint::winit_030::winit::platform::windows::WindowAttributesExtWindows;
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem};
-use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use velopack::VelopackAsset;
+use windows::Win32::System::SystemInformation::GetLocalTime;
+use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSMICON};
 
+use icon::Shape;
 use ring::{ring_for, Ring};
 
 slint::include_modules!();
@@ -22,6 +30,17 @@ const RING_BETA: &str = "ring-beta";
 const CHECK: &str = "check";
 const RESTART: &str = "restart";
 const QUIT: &str = "quit";
+const TEST_WAKEUP: &str = "test-wakeup";
+const TEST_TOAST: &str = "test-toast";
+const TEST_GLYPHS: &str = "test-glyphs";
+
+/// Shape and fill of the four icons.
+const ICONS: [(Shape, f32); 4] =
+    [(Shape::Circle, 0.25), (Shape::Circle, 0.5), (Shape::RoundedSquare, 0.75), (Shape::RoundedSquare, 1.0)];
+const GLYPHS: [char; 3] = ['5', '7', '—'];
+const TICK: Duration = Duration::from_secs(30);
+/// How long after the popup lost focus a click on an icon still counts as the one that closed it.
+const SAME_CLICK: Duration = Duration::from_millis(300);
 
 /// Outcome of the last check under the current ring.
 enum Status {
@@ -33,7 +52,12 @@ enum Status {
 
 /// All state lives on the UI thread; the worker only gets a `Ring` and posts its result back.
 struct App {
-    tray: TrayIcon,
+    /// The first one carries the menu and the version/ring/status tooltip.
+    icons: [TrayIcon; 4],
+    icon_size: u32,
+    glyph: usize,
+    ticks: u32,
+    timer: slint::Timer,
     version: String,
     installed_channel: Option<String>,
     /// The ring choice, never persisted.
@@ -63,9 +87,39 @@ impl App {
     }
 
     fn refresh(&self) {
-        if let Err(e) = self.tray.set_tooltip(Some(self.tooltip())) {
-            log::error!("setting the tooltip failed: {e}");
+        self.set_tooltip(0, self.tooltip());
+    }
+
+    fn set_tooltip(&self, index: usize, text: String) {
+        if let Err(e) = self.icons[index].set_tooltip(Some(text)) {
+            log::error!("setting the tooltip of icon {} failed: {e}", index + 1);
         }
+    }
+
+    fn cycle_glyphs(&mut self) {
+        self.glyph = (self.glyph + 1) % GLYPHS.len();
+        for (index, tray) in self.icons.iter().enumerate() {
+            let result = icon_image(index, self.glyph, self.icon_size)
+                .map_err(|e| e.to_string())
+                .and_then(|image| tray.set_icon(Some(image)).map_err(|e| e.to_string()));
+            if let Err(e) = result {
+                log::error!("re-rendering icon {} failed: {e}", index + 1);
+            }
+        }
+        log::info!("glyph is now {}", GLYPHS[self.glyph]);
+    }
+
+    fn tick(&mut self) {
+        self.ticks += 1;
+        log::info!("timer tick {}", self.ticks);
+        self.set_tooltip(2, format!("spike 3 · rounded square · timer {}", self.ticks));
+    }
+
+    fn woken(&mut self) {
+        // SAFETY: no arguments, returns a plain struct.
+        let t = unsafe { GetLocalTime() };
+        log::info!("worker wake-up received");
+        self.set_tooltip(1, format!("spike 2 · circle · woken {:02}:{:02}:{:02}", t.wHour, t.wMinute, t.wSecond));
     }
 
     fn choose(&mut self, use_beta: bool) {
@@ -120,9 +174,48 @@ fn with_app(f: impl FnOnce(&mut App)) {
     });
 }
 
-/// Removes the tray icon. Has to happen before any exit, or a dead icon stays behind.
+/// Removes the tray icons. Has to happen before any exit, or dead icons stay behind.
 fn remove_tray() {
+    popup::close("exiting");
+    toast::forget_all();
     drop(APP.take());
+}
+
+thread_local! {
+    /// Set on button down, when this click is the one that closes the popup.
+    static CLICK_CLOSES: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A left click toggles the popup. The button going down may take the focus, and so close the
+/// popup, before the button comes up; `CLICK_CLOSES` keeps that release from reopening it.
+fn on_tray(event: TrayIconEvent) {
+    match event {
+        TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Down, .. }
+        | TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => {
+            CLICK_CLOSES.set(popup::is_open() || popup::lost_focus_within(SAME_CLICK));
+        }
+        TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => {
+            if CLICK_CLOSES.take() {
+                popup::close("icon clicked");
+            } else {
+                popup::open_at_cursor("icon click");
+            }
+        }
+        _ => {}
+    }
+}
+
+fn wake_up_later() {
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(2));
+        if let Err(e) = slint::invoke_from_event_loop(|| with_app(App::woken)) {
+            log::error!("posting the wake-up failed: {e}");
+        }
+    });
+}
+
+fn test_toast() {
+    toast::show("Spike toast", "Click to open the popup.", || popup::open_at_cursor("toast click"));
 }
 
 fn on_menu(id: MenuId) {
@@ -131,6 +224,9 @@ fn on_menu(id: MenuId) {
         RING_BETA => with_app(|app| app.choose(true)),
         CHECK => with_app(App::start_check),
         RESTART => restart_to_update(),
+        TEST_WAKEUP => wake_up_later(),
+        TEST_TOAST => test_toast(),
+        TEST_GLYPHS => with_app(App::cycle_glyphs),
         QUIT => {
             log::info!("quit");
             remove_tray();
@@ -151,6 +247,7 @@ fn restart_to_update() {
     let Some((ring, asset)) = staged else { return };
     match update::apply(ring, &asset) {
         Ok(()) => {
+            log::info!("updater launched, removing the icons and exiting");
             remove_tray();
             std::process::exit(0);
         }
@@ -158,20 +255,45 @@ fn restart_to_update() {
     }
 }
 
-fn tray_menu() -> tray_icon::menu::Result<Menu> {
+fn tray_menu(dev: bool) -> tray_icon::menu::Result<Menu> {
     let item = |id: &str, text: &str| MenuItem::with_id(id, text, true, None);
     Menu::with_items(&[
         &item(RING_STABLE, "Ring: stable"),
         &item(RING_BETA, "Ring: beta"),
         &item(CHECK, "Check and stage"),
         &item(RESTART, "Restart to update"),
+        &item(TEST_WAKEUP, "Test: worker wake-up"),
+        // The toast identity belongs to the installed app.
+        &MenuItem::with_id(TEST_TOAST, "Test: toast", !dev, None),
+        &item(TEST_GLYPHS, "Test: cycle glyphs"),
         &item(QUIT, "Quit"),
     ])
 }
 
-/// A plain orange square, so it cannot be mistaken for the real tray's badges.
-fn tray_image() -> Result<Icon, tray_icon::BadIcon> {
-    Icon::from_rgba([255, 128, 0, 255].repeat(32 * 32), 32, 32)
+fn icon_image(index: usize, glyph: usize, size: u32) -> Result<Icon, tray_icon::BadIcon> {
+    let (shape, fill) = ICONS[index];
+    Icon::from_rgba(icon::render(GLYPHS[glyph], fill, shape, size), size, size)
+}
+
+/// Four independent icons; only the first has a menu, and it opens on the right button only.
+fn tray_icons(size: u32, dev: bool) -> Result<[TrayIcon; 4], Box<dyn std::error::Error>> {
+    let tooltips = [
+        "spike 1 · circle",
+        "spike 2 · circle · not woken",
+        "spike 3 · rounded square · timer 0",
+        "spike 4 · rounded square",
+    ];
+    let build = |index: usize| -> Result<TrayIcon, Box<dyn std::error::Error>> {
+        let mut builder = TrayIconBuilder::new()
+            .with_icon(icon_image(index, 0, size)?)
+            .with_tooltip(tooltips[index])
+            .with_menu_on_left_click(false);
+        if index == 0 {
+            builder = builder.with_menu(Box::new(tray_menu(dev)?));
+        }
+        Ok(builder.build()?)
+    };
+    Ok([build(0)?, build(1)?, build(2)?, build(3)?])
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -187,12 +309,21 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     };
 
-    let tray = TrayIconBuilder::new()
-        .with_menu(Box::new(tray_menu()?))
-        .with_icon(tray_image()?)
-        .build()?;
+    // Before anything else touches Slint. The popup is the only window: keep it off the taskbar.
+    slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .with_winit_window_attributes_hook(|attributes| attributes.with_skip_taskbar(true))
+        .select()?;
+
+    // SAFETY: no preconditions.
+    let icon_size = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16) as u32;
+    log::info!("tray icon size {icon_size} px");
     let app = App {
-        tray,
+        icons: tray_icons(icon_size, dev)?,
+        icon_size,
+        glyph: 0,
+        ticks: 0,
+        timer: slint::Timer::default(),
         version,
         installed_channel,
         use_beta: None,
@@ -200,6 +331,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         status: Status::Unchecked,
     };
     app.refresh();
+    app.timer.start(slint::TimerMode::Repeated, TICK, || with_app(App::tick));
     APP.set(Some(app));
 
     // Posted rather than handled in place, so nothing runs inside the tray's window procedure.
@@ -208,6 +340,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             log::error!("posting a menu click failed: {e}");
         }
     })));
+    TrayIconEvent::set_event_handler(Some(|event: TrayIconEvent| {
+        // Mouse movement over an icon is of no interest.
+        if matches!(event, TrayIconEvent::Click { .. } | TrayIconEvent::DoubleClick { .. }) {
+            if let Err(e) = slint::invoke_from_event_loop(move || on_tray(event)) {
+                log::error!("posting an icon click failed: {e}");
+            }
+        }
+    }));
 
     let result = slint::run_event_loop_until_quit();
     remove_tray();

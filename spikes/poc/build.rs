@@ -18,7 +18,7 @@ const MANIFEST: &str = r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" man
 "#;
 
 fn main() {
-    slint_build::compile("ui/empty.slint").expect("compile ui/empty.slint");
+    slint_build::compile("ui/popup.slint").expect("compile ui/popup.slint");
 
     let icon = "../../src/ClaudeUsageTray/app.ico";
     println!("cargo:rerun-if-changed=build.rs");

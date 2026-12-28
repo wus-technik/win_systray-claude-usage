@@ -12,7 +12,10 @@ Findings of the throwaway spikes under `spikes/`. Design:
 | `slint` / `slint-build` | 1.19.1 | UI and its compiler |
 | `tray-icon` | 0.29.0 | tray |
 | `velopack` | 1.2.0, pinned `=1.2.0` | install and update |
-| `windows` | 0.101.0 | Win32 API, no features requested beyond the crate's defaults |
+| `windows` | 0.101.0 | Win32 and WinRT API; features `Data_Xml_Dom`, `Foundation`, `UI_Notifications`, `Win32_Foundation`, `Win32_Graphics_Gdi`, `Win32_Security`, `Win32_System_SystemInformation`, `Win32_System_Threading`, `Win32_UI_HiDpi`, `Win32_UI_WindowsAndMessaging` |
+| `tiny-skia` | 0.12.0 | shape and fill of the tray icons |
+| `ab_glyph` | 0.2.33 | the glyph on the tray icons (Segoe UI Bold) |
+| `log` | 0.4 | logging facade |
 | `winresource` | 0.1.34 | icon, version resource, manifest |
 
 `velopack` 1.2.0 is preferred over the newer 1.2.x releases (1.2.161 at the time) because it matches
@@ -167,6 +170,55 @@ call still returns `Ok`. That it accepts these arguments across a 1.x/2.0 switch
 ## Update rehearsal
 
 ## Shell
+
+GNU build, Windows 11, one monitor at scale 1.0 (work area 1920x1152), tray icon size 16 px.
+Slint, `tray-icon` and `windows` did every required thing that could be run without a person; no
+crate was swapped or upgraded.
+
+### What the shell needed
+
+- **Slint's `unstable-winit-030` feature.** Focus loss, the native window handle and the
+  skip-taskbar attribute are only reachable through it. Slint documents that module as removable in a
+  minor release, so 2.0 has to pin Slint's minor version or accept that risk.
+- **Win32 next to Slint** for the cursor position, the monitor's work area and DPI, and
+  `SetForegroundWindow`.
+- **The left-click toggle is app code.** `tray-icon` shows the menu on either button by default; the
+  left button is switched off for it. A click on an icon takes the popup's focus before the button
+  comes up, so the app notes on button-down whether this click closes a popup, and does not reopen it
+  on release.
+- **Icons are app code.** `tray-icon` takes RGBA; `tiny-skia` and `ab_glyph` produce it. The three
+  glyphs were inspected as enlarged PNGs at 16, 20, 24 and 32 px and are legible.
+- **Toast** uses `ToastNotificationManager` directly. The toast object is kept alive, and its click
+  arrives on a WinRT thread and is posted to the event loop.
+
+### Development run
+
+`CUT_SPIKE_DEV=1`, beside the installed tray. Observed through the spike log and the process list,
+with temporary, uncommitted code that drove the app; nobody looked at the screen, clicked or typed.
+
+| Check | Result |
+|---|---|
+| Four icons with distinct tooltips | **awaiting the check by a person** (all four are created without an error) |
+| Glyph cycling | **awaiting the check by a person** (the handler ran and logged no error) |
+| Popup size and clamping | **pass**: 320x1036 (90 % of the work area is 1036), actual window rectangle equal to the requested one, clamped at the right/top, left/top and top edges |
+| Popup above the cursor at the taskbar, and scrolling | **awaiting the check by a person** |
+| Popup closes on a click elsewhere | **awaiting the check by a person**. The close path ran ten times out of ten when a focus-lost message was sent to the popup's own window |
+| Popup reopens 10 times | **pass** for ten programmatic open/close cycles; by clicking: **awaiting the check by a person** |
+| Left-click toggle, including right after a focus loss | **pass** with synthetic tray events; with a real mouse: **awaiting the check by a person** |
+| Worker changes a tooltip after 2 s | **pass** for the wake-up arriving on the event loop with no window open; the tooltip text: **awaiting the check by a person** |
+| Counter advances over 2 minutes | see below |
+| Toast and its click | **not run**: disabled in a development run; to be checked in the installed build |
+| `Quit` | **pass** for the process ending with exit code 0; icons disappearing: **awaiting the check by a person** |
+
+Timings and limits:
+
+- The first popup of a process took up to about 1.4 s from the open call to the window being there
+  (140 ms in a second process); later ones about 0.1 to 0.15 s.
+- Windows can refuse `SetForegroundWindow`: in one run, started from a shell, neither popup got the
+  focus, and a popup that never had it cannot close by losing it. It stays on top until an icon is
+  clicked. A tray click should carry the right to take the foreground; the toast click is to be
+  watched.
+- Scale factors other than 1.0 and a second monitor were not exercised.
 
 ## Not proven by this gate
 
