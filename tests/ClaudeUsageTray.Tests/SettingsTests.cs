@@ -10,6 +10,74 @@ public class SettingsTests : IDisposable
 
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
+    private static readonly string[] FileOnlyProperties =
+        [nameof(Settings.ConfigPathOverride), nameof(Settings.DesktopHistoryPathOverride)];
+
+    private static Settings EveryValueChanged() => new()
+    {
+        DisplayMode = DisplayMode.FiveHour,
+        CodexDisplayMode = DisplayMode.SevenDay,
+        Thresholds = new Thresholds { Orange = 30, Red = 60 },
+        StalenessMinutes = 5,
+        DesktopStalenessHours = 7,
+        RunAtStartup = false,
+        PaceColors = false,
+        UseBetaReleases = true,
+        ConfigPathOverride = @"C:\alt\.claude.json",
+        DesktopHistoryPathOverride = @"C:\alt\plan-usage-history.json",
+        WeeklyResetAnchor = "Thu 03:00",
+        StatusSources = new(StringComparer.OrdinalIgnoreCase) { ["claude"] = new() { Enabled = false } },
+        UsageNotifications = new() { Enabled = false, Level = NotifyLevel.Orange },
+        CodexNotifications = new() { Enabled = false, Level = NotifyLevel.Orange },
+    };
+
+    [Fact]
+    public void ApplyEdits_SavesTheWeeklyResetAnchorTypedInTheDialog()
+    {
+        var path = PathFor("settings.json");
+        var live = new Settings();
+
+        live.ApplyEdits(new Settings { WeeklyResetAnchor = "Thu 03:00" });
+        live.Save(path);
+
+        Assert.Equal("Thu 03:00", Settings.Load(path).WeeklyResetAnchor);
+    }
+
+    [Fact]
+    public void ApplyEdits_ClearsTheWeeklyResetAnchorWhenTheDialogBlanksIt()
+    {
+        var live = new Settings { WeeklyResetAnchor = "Thu 03:00" };
+
+        live.ApplyEdits(new Settings());
+
+        Assert.Null(live.WeeklyResetAnchor);
+    }
+
+    /// <summary>Holds ApplyEdits to every property, so one added later cannot be validated by the
+    /// dialog and then silently dropped. A new property fails here until it is given a changed value
+    /// in <see cref="EveryValueChanged"/> and either copied or declared file-only.</summary>
+    [Fact]
+    public void ApplyEdits_TakesOverEveryPropertyExceptTheFileOnlyPaths()
+    {
+        var defaults = new Settings();
+        var edited = EveryValueChanged();
+        var live = new Settings();
+
+        live.ApplyEdits(edited);
+
+        foreach (var property in typeof(Settings).GetProperties()
+                     .Where(p => p is { CanRead: true, CanWrite: true } && p.GetMethod!.IsStatic == false))
+        {
+            Assert.False(Equals(property.GetValue(defaults), property.GetValue(edited)),
+                $"{property.Name} has no changed value in EveryValueChanged");
+
+            if (FileOnlyProperties.Contains(property.Name))
+                Assert.Null(property.GetValue(live));
+            else
+                Assert.Equal(property.GetValue(edited), property.GetValue(live));
+        }
+    }
+
     [Fact]
     public void RoundTrip_PreservesAllValues()
     {
