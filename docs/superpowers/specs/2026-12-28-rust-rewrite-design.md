@@ -2,7 +2,7 @@
 
 Status: approved by the project owner on 2026-12-28, then revised the same day after an independent
 review (`docs/superpowers/reviews/2026-12-28-rust-rewrite-design.md`). The revision is awaiting the
-project owner's approval; the two points marked **Open — project owner** are theirs to decide.
+project owner's approval; the point marked **Open — project owner** is theirs to decide.
 
 ## Intent
 
@@ -170,13 +170,13 @@ Where 1.0.0's code and its design docs disagree, the code and its tests win. The
 docs under `docs/superpowers/specs/` remain the explanation of *why* a rule looks the way it does
 and must be read before porting the area they cover.
 
-**Known 1.0.0 defect — Open — project owner.** `README.md` says the weekly reset is entered under
-Settings, and the dialog validates it, but `TrayApp.ApplySettings` never copies
-`WeeklyResetAnchor` onto the live settings, so the value typed in the dialog is not saved; only a
-hand-edited `settings.json` takes effect. Proposal: 2.0 implements what the README describes
-(the dialog value is saved), recorded as the one deliberate behaviour difference; whether 1.x also
-gets the fix is a separate decision. The plan lists any further README-versus-code difference it
-finds for the same decision instead of silently picking a side.
+**Known 1.0.0 defect, decided by the project owner.** `README.md` says the weekly reset is entered
+under Settings, and the dialog validates it, but in 1.0.0 `TrayApp.ApplySettings` never copies
+`WeeklyResetAnchor` onto the live settings, so the value typed in the dialog is not saved. 2.0
+implements what the README describes. 1.x gets the same fix as 1.0.1 (`Settings.ApplyEdits`, with a
+test that holds the copy to every dialog-editable property); that test is ported with the rest. The
+plan lists any further README-versus-code difference it finds for the project owner's decision
+instead of silently picking a side.
 
 ### Sources, triggers and timeouts
 
