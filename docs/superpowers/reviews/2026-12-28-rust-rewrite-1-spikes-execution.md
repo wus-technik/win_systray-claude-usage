@@ -59,10 +59,30 @@ been run yet; the first run is the rehearsal. Icon, tooltip, menu and `Quit` nee
 
 | # | Severity | Where | Finding | Verified | What was done |
 |---|---|---|---|---|---|
-| 3.1 | minor (Codex: important) | `spikes/poc/src/instance.rs:28-29` | The temporary `HSTRING` is freed before `GetLastError()` is read, which could in theory change the error code. | Valid; not seen in practice | To be fixed in Task 4 |
-| 3.2 | minor | `spikes/poc/src/main.rs:151-154` | No log line says that the updater was launched. | Valid | To be fixed in Task 4 |
+| 3.1 | minor (Codex: important) | `spikes/poc/src/instance.rs:28-29` | The temporary `HSTRING` is freed before `GetLastError()` is read, which could in theory change the error code. | Valid; not seen in practice | Fixed in `3fcb52a` |
+| 3.2 | minor | `spikes/poc/src/main.rs:151-154` | No log line says that the updater was launched. | Valid | Fixed in `3fcb52a` |
 | 3.3 | minor | `spikes/poc/src/main.rs:96-105` | Switching the ring away and back during a check accepts the earlier result. | Behaviour confirmed; not a defect, the asset belongs to the current ring | None |
 | 3.4 | minor | `spikes/poc/src/update.rs:14`, `main.rs:84` | Panics when `LOCALAPPDATA` is unset or no thread can be started. | Valid, not realistic | None, throwaway code |
 
 Rejected: "the plan returns to official 1.0.0 instead of the rehearsal version" — caused by a wrong
 statement in the review prompt; the plan does this on purpose.
+
+## Task 4: shell checks (`0f2a758..1ff0fb0`, fix `6d7b719` and `b282ee8`)
+
+**Verdict: needs fixes, then approved** after one fix round. The update path is unchanged apart from
+one log line. The re-review (effort `medium`) checked the fix from source only: the second placement
+and the focus fallback have not run, and everything visible still needs a person.
+
+| # | Severity | Where | Finding | Verified | What was done |
+|---|---|---|---|---|---|
+| 4.1 | important | `spikes/poc/src/popup.rs`, `activate` | On a monitor with another scale, winit sizes the popup before moving it and Windows rescales it, so it ends up too large and misplaced. | Valid, from crate source | Fixed: the rectangle is applied again once the window exists |
+| 4.2 | important | `spikes/poc/src/popup.rs`, `activate` | A popup that never gets the focus cannot close by losing it and stays on top. | Valid; seen twice in a probe run | Fixed: falls back to winit's `focus_window()` and logs the outcome |
+| 4.3 | important | findings, *Shell* | Four statements claimed more than was observed or named the wrong edge. | Valid | Reworded |
+| 4.4 | minor | `spikes/poc/src/main.rs:195-200` | The 300 ms guard also swallows a separate icon click made right after a click elsewhere. | Valid | Deferred |
+| 4.5 | minor | `spikes/poc/src/popup.rs`, `place` | With the cursor in mid-screen the popup covers it. | Valid; not expected at the taskbar | Deferred |
+| 4.6 | minor | `spikes/poc/src/main.rs` | A double-click on an icon opens and closes the popup. | From reading, not run | Deferred |
+| 4.7 | minor | `spikes/poc/src/toast.rs` | Toasts stay in Action Center after `Quit`; clicking a stale one may start the installed app. | Valid | Handled in the rehearsal: dismissed before direction 2 |
+| 4.8 | minor | findings, *Toolchain* | Two statements about the GNU build and its size were stale. | Valid | Fixed |
+| 4.9 | minor | findings, *Shell* | "Gets the foreground by sending a synthetic ALT key press" overstates it: winit checks neither result. The clamping row's last words are unexplained. | Valid | Open, for the next findings edit |
+
+Rejected: "keeping only five toasts loses clicks" as a high finding — it needs a sixth toast.
