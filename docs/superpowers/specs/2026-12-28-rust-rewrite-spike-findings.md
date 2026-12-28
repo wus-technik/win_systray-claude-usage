@@ -34,16 +34,22 @@ icon. Not yet checked by eye: the icon in Explorer.
 `tray-icon`, the Win32 part of `windows` and the Slint popup link and have run on GNU in the
 development runs under *Shell*. The WinRT toast code links but has never run.
 
-### MSVC result: **pending**
+### MSVC result: builds, tests pass
 
-`.github/workflows/spike-build.yml` exists but has not run.
+`spike-build.yml` ran on `windows-latest` for commit `ea45ff2` (run 52371601967): release build and
+`cargo test --locked` succeeded, 11 tests passed. The artifact has not been started. Its SHA-256 is
+`5AD5A7DB805FD8B48A585C0412B727A5F200121702BFA37D0A44267EF4F94D26`; both manifest strings are in it.
+
+**It imports `VCRUNTIME140.dll`,** which is not part of Windows, so it would not start on a machine
+without the Visual C++ runtime. The GNU build has no such import. The 2.0 release build has to link
+the C runtime statically (`-C target-feature=+crt-static`) or ship the runtime; neither was tried.
 
 ### Binary size
 
 | Target | Release exe |
 |---|---|
 | `x86_64-pc-windows-gnu` | 46,074,619 bytes (default release profile; 32,605,184 bytes after `strip`) |
-| `x86_64-pc-windows-msvc` | pending |
+| `x86_64-pc-windows-msvc` | 17,811,968 bytes (default release profile) |
 
 ### Workarounds
 

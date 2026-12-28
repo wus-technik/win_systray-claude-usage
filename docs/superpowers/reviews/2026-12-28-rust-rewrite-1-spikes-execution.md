@@ -23,7 +23,7 @@ result (needs the first push of the branch) and the check of the exe icon in Exp
 | 1.2 | minor | findings, *Workarounds* | Replacing the toolchain's manifest also drops what it declared: `longPathAware` and `requestedExecutionLevel asInvoker`. The built exe has neither. | Valid | Open, for the final fix wave |
 | 1.3 | minor | findings, crate table | "No features enabled yet" for `windows` is loose: its default features are on. | Valid | Open, for the final fix wave |
 | 1.4 | minor | `spikes/poc/build.rs:4-19` | The manifest has no `supportedOS` block, so Windows may apply older-version compatibility behaviour. Not asked for by the plan. | Valid | Open: to be noted for the 2.0 build |
-| 1.5 | minor | `.github/workflows/spike-build.yml:22` | The MSVC build links the C runtime dynamically by default, so the exe may need `VCRUNTIME140.dll` on a clean machine. | Not tested | Open: to be checked on the CI artifact |
+| 1.5 | minor | `.github/workflows/spike-build.yml:22` | The MSVC build links the C runtime dynamically by default, so the exe may need `VCRUNTIME140.dll` on a clean machine. | Valid: the CI artifact imports it | Recorded in the findings for the 2.0 build |
 
 Rejected: "the rustc and GCC versions in the findings have no evidence" — both match the build machine.
 
