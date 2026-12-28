@@ -465,8 +465,10 @@ This task replaces the project owner's running tray app for its duration (about 
 - Produces: the recorded outcome of the bootstrap, each direction, each shell check, and the
   restore.
 
-**Recovery table.** Enter it from any step that fails or is aborted. **First, before anything else and
-before asking the project owner anything: stop the app and clear newer packages (below)**, so that a
+**Recovery table.** It applies from Step 3 on; before that, an abort leaves the install, the settings
+and `packages\` untouched. Enter it from any step that fails or is aborted. **First, before anything
+else and before asking the project owner anything: wait until no `Update.exe` process is running, then
+stop the app and clear newer packages (below)**, so that a
 logon or a manual start in the meantime cannot change the version. Then work down from the row that
 describes the install now. Every row ends with "remove the feed directory, restore the settings
 backup (or delete `settings.json` if none existed before), clear newer packages again, relaunch
@@ -492,13 +494,15 @@ Select-String '<version>|<channel>' "$env:LOCALAPPDATA\WusTechnik.ClaudeUsageTra
 ```
 
 Go on only when the exit code is 0 and version and channel are the expected ones; anything else is a
-refused apply. Then clear newer packages, restore the settings where the step says so, and relaunch
+refused apply. If the tool call times out, wait until `Update.exe` has exited before doing anything
+else. Then clear newer packages, restore the settings where the step says so, and relaunch
 detached. An apply of a lower version works: the updater checks neither version nor channel.
 
 **Uninstall and reinstall** is the last resort and always needs the project owner's yes. The uninstaller
 deletes the install directory a few seconds after it returns: wait until the directory is gone before
-running `Setup.exe`. Run it as `Setup.exe --silent`, so that it does not start the app, after setting
-`"useBetaReleases": false` as in Step 7. If the uninstaller fails because the install is damaged, stop
+running `Setup.exe`. Set `"useBetaReleases": false` as in Step 7, then run `Setup.exe --silent` (it does
+not start the app) with `Start-Process -Wait -PassThru`, and go on only with exit code 0 and `1.0.0` in
+`current\sq.version`. If the uninstaller fails because the install is damaged, stop
 and put the options to the project owner. The install is then at `1.0.0`; continue with Step 9 if the
 agreed end state is a newer version.
 
@@ -507,8 +511,8 @@ install directory. The log contains profile paths: quote only masked lines in th
 
 | The install is now | Action |
 |---|---|
-| untouched (nothing applied yet) | nothing else |
-| the .NET rehearsal build | a manual apply of the official package for the agreed end state (Step 9); if that is refused, uninstall and reinstall from the recorded channel's official `Setup.exe` in the recovery kit, **after asking the project owner** |
+| untouched (the apply in Step 3 was refused) | nothing else |
+| the .NET rehearsal build | a manual apply of the official package for the agreed end state (the `1.0.0` package if that is `1.0.0` on `win`); if that is refused, uninstall and reinstall from the recorded channel's official `Setup.exe` in the recovery kit, **after asking the project owner** |
 | the Rust spike | set `"useBetaReleases": false` as in Step 7, relaunch detached, and in the spike choose `Ring: stable`, `Check and stage`, `Restart to update` to return to official `1.0.0`, then continue with the next row; if that does not work, a manual apply of the official package for the agreed end state; if that is refused, uninstall and reinstall as in the row above, **after asking the project owner** |
 | official `1.0.0` on `win` | the restore in Step 9 |
 | not starting at all | the relevant masked lines of `Update.exe`'s log go into the findings; uninstall and reinstall as above, **after asking the project owner** |

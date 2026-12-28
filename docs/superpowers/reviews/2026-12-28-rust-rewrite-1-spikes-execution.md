@@ -113,3 +113,9 @@ procedure, with an abort at each step, gave five new points, all fixed in the pl
 | 5.8 | minor | The row for the .NET rehearsal build forced an uninstall, although the updater can apply a lower version. | Valid |
 | 5.9 | minor | The uninstaller deletes the directory seconds after it returns, and needs a readable manifest. | Valid |
 | 5.10 | minor (Codex: important) | Fallback launches could stage from the live feed. Now the setting is turned off first and `Setup.exe` runs silently. | Valid |
+
+**Second re-review (`d45df41..b427110`): approved.** 5.6 to 5.10 addressed. Five more minor points
+(Codex rated the first three important; none can lose data, and each sits on a fallback path) were
+added to the plan as single sentences and not reviewed again: wait for the silent `Setup.exe`; the
+recovery table applies only from Step 3; wait for a running `Update.exe` before an abort; what to do
+when a tool call times out during an apply; name the package for an end state of `1.0.0`.
