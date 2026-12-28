@@ -234,9 +234,9 @@ Timings and limits:
 
 ### Packaged binary
 
-`spikes/poc/target/release/ClaudeUsageTray.exe`, built from commit `3fcb52a` with a clean working
-tree. SHA-256 `CE3428A9D20299A530EC9B3A663554BE5A3A736FC633D705A69C5F1CD3D5FC05`
-(46,070,034 bytes).
+`spikes/poc/target/release/ClaudeUsageTray.exe`, built from commit `6d7b719` with a clean working
+tree. SHA-256 `7E17DC2E755F8C620671025F6C2DE0191C037A39D2ACEC27A0926CDCC6EBE1EE`
+(46,074,619 bytes). This build has not been run.
 
 ## Not proven by this gate
 
