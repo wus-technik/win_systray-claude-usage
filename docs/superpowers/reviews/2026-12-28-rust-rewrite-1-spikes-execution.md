@@ -86,3 +86,19 @@ and the focus fallback have not run, and everything visible still needs a person
 | 4.9 | minor | findings, *Shell* | "Gets the foreground by sending a synthetic ALT key press" overstates it: winit checks neither result. The clamping row's last words are unexplained. | Valid | Open, for the next findings edit |
 
 Rejected: "keeping only five toasts loses clicks" as a high finding — it needs a sixth toast.
+
+## Task 5: rehearsal packages, feed and recovery kit (`c7cbe42..1bd352d`, `3dad776` on the local rehearsal branch)
+
+**Verdict: needs fixes** in the plan's recovery text; the artifacts themselves passed. Checked
+directly: the feed's four files against both indexes, the recovery kit against the published digests,
+both package manifests, and the exe inside the Rust package. From source, not run: the .NET rehearsal
+build cannot reach GitHub for updates, is offered exactly `2.0.0-alpha.1` with beta releases on and
+nothing with them off, and the Rust build is offered `1.0.0` as a downgrade.
+
+| # | Severity | Where | Finding | Verified | What was done |
+|---|---|---|---|---|---|
+| 5.1 | important | plan, Task 6 recovery table and Step 9 | A normal launch applies the newest cached package, even with the feed removed. After an aborted direction 1 the next start would install the Rust build; a restore could be undone the same way. | Valid, from Velopack 1.2.0 source | Plan: newer packages are moved out of `packages\` before every manual relaunch; manual applies use `--norestart` |
+| 5.2 | minor (Codex: important) | plan, recovery table | Both `Setup.exe` files are `1.0.0`, one version short of a newer agreed end state. | Valid | Plan: continue with Step 9 after a fallback |
+| 5.3 | minor (Codex: important) | plan, Steps 3 and 9 | `Update.exe` deletes the package it is given when it cannot read it. | Valid | Plan: apply a hash-checked copy |
+| 5.4 | minor (Codex: important) | plan, recovery table | Wrong location for the updater's log. | Valid | Corrected |
+| 5.5 | minor | findings, *Preparation* | The .NET package was published before its commit was made. | Valid | Reworded |

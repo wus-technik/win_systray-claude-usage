@@ -172,7 +172,7 @@ call still returns `Ok`. That it accepts these arguments across a 1.x/2.0 switch
 
 | Rehearsal package (full) | Channel | SHA-256 | Built from |
 |---|---|---|---|
-| `WusTechnik.ClaudeUsageTray-1.0.2-alpha.1-full.nupkg` (.NET) | `win` | `BBC3713F4FD35DA4E217B6E4CEE23053B1713B091E2015C92EF66CD40452D7CC` | `3dad776` on the local, unpushed branch `spike/update-rehearsal-1x` (tag `v1.0.0` plus the local-feed change) |
+| `WusTechnik.ClaudeUsageTray-1.0.2-alpha.1-full.nupkg` (.NET) | `win` | `BBC3713F4FD35DA4E217B6E4CEE23053B1713B091E2015C92EF66CD40452D7CC` | tag `v1.0.0` plus the local-feed change, committed afterwards as `3dad776` on the local, unpushed branch `spike/update-rehearsal-1x` |
 | `WusTechnik.ClaudeUsageTray-2.0.0-alpha.1-win-beta-full.nupkg` (Rust) | `win-beta` | `9DB2182ECF84F1116AAA03F608E8018CEA73960F44DB6D0871116A73598DF1F6` | `6d7b719` (the exe under *Shell*, *Packaged binary*) |
 
 The official `releases.win.json` of `v1.0.0` listed two assets, the `1.0.0` `Full` and `Delta`
