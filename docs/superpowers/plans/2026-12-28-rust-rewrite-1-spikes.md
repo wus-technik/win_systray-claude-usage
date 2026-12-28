@@ -465,9 +465,11 @@ This task replaces the project owner's running tray app for its duration (about 
 - Produces: the recorded outcome of the bootstrap, each direction, each shell check, and the
   restore.
 
-**Recovery table.** Enter it from any step that fails or is aborted; work down from the row that
+**Recovery table.** Enter it from any step that fails or is aborted. **First, before anything else and
+before asking the project owner anything: stop the app and clear newer packages (below)**, so that a
+logon or a manual start in the meantime cannot change the version. Then work down from the row that
 describes the install now. Every row ends with "remove the feed directory, restore the settings
-backup (or delete `settings.json` if none existed before), clear newer packages (below), relaunch
+backup (or delete `settings.json` if none existed before), clear newer packages again, relaunch
 detached, tell the project owner the end state".
 
 **Clear newer packages before every manual relaunch in a recovery or restore.** A normal launch
@@ -475,23 +477,39 @@ applies the newest package in `packages\` that is newer than the running version
 and before the app reads its settings; removing the feed does not prevent it. So with the app
 stopped: move every `*-full.nupkg` in `packages\` that is newer than the *intended* version to
 `artifacts\rehearsal\removed-packages\`, list `packages\` again, and relaunch only when nothing newer
-is left.
+is left. During an abort, before a row is chosen, the intended version is the one installed now.
 
-**Every manual apply** (Step 3, Step 9 and this table) works on a copy whose SHA-256 was compared with
-the original, because `Update.exe` deletes the file it is given when it cannot read it, and does not
-start the app: `Update.exe apply --norestart --package <copy>`. Then clear newer packages, restore the
-settings where the step says so, and relaunch detached.
+**Every manual apply** (Step 3, Step 9 and this table) runs as follows. The package is a copy whose
+SHA-256 was compared with the original, because `Update.exe` deletes the file it is given when it
+cannot read it. The path is absolute, because `Update.exe` changes its working directory. PowerShell's
+`&` does not wait for `Update.exe`, so it is started with `-Wait`:
 
-After a fallback to `Setup.exe` the install is at `1.0.0`; continue with Step 9 if the agreed end state
-is a newer version. `Update.exe` logs to
-`%LOCALAPPDATA%\velopack\velopack_WusTechnik.ClaudeUsageTray.log`, not to the install directory. The
-log contains profile paths: quote only masked lines in the findings.
+```powershell
+$p = Start-Process -FilePath "$env:LOCALAPPDATA\WusTechnik.ClaudeUsageTray\Update.exe" -Wait -PassThru `
+  -ArgumentList 'apply', '--norestart', '--package', "`"<absolute path of the checked copy>`""
+$p.ExitCode
+Select-String '<version>|<channel>' "$env:LOCALAPPDATA\WusTechnik.ClaudeUsageTray\current\sq.version"
+```
+
+Go on only when the exit code is 0 and version and channel are the expected ones; anything else is a
+refused apply. Then clear newer packages, restore the settings where the step says so, and relaunch
+detached. An apply of a lower version works: the updater checks neither version nor channel.
+
+**Uninstall and reinstall** is the last resort and always needs the project owner's yes. The uninstaller
+deletes the install directory a few seconds after it returns: wait until the directory is gone before
+running `Setup.exe`. Run it as `Setup.exe --silent`, so that it does not start the app, after setting
+`"useBetaReleases": false` as in Step 7. If the uninstaller fails because the install is damaged, stop
+and put the options to the project owner. The install is then at `1.0.0`; continue with Step 9 if the
+agreed end state is a newer version.
+
+`Update.exe` logs to `%LOCALAPPDATA%\velopack\velopack_WusTechnik.ClaudeUsageTray.log`, not to the
+install directory. The log contains profile paths: quote only masked lines in the findings.
 
 | The install is now | Action |
 |---|---|
 | untouched (nothing applied yet) | nothing else |
-| the .NET rehearsal build | `Update.exe apply` the recorded official package if its version is higher than the rehearsal version; otherwise uninstall and reinstall from the recorded channel's official `Setup.exe` in the recovery kit, **after asking the project owner** |
-| the Rust spike | in the spike choose `Ring: stable`, `Check and stage`, `Restart to update` to return to official `1.0.0`, then continue with the next row; if that does not work, uninstall and reinstall as in the row above, **after asking the project owner** |
+| the .NET rehearsal build | a manual apply of the official package for the agreed end state (Step 9); if that is refused, uninstall and reinstall from the recorded channel's official `Setup.exe` in the recovery kit, **after asking the project owner** |
+| the Rust spike | set `"useBetaReleases": false` as in Step 7, relaunch detached, and in the spike choose `Ring: stable`, `Check and stage`, `Restart to update` to return to official `1.0.0`, then continue with the next row; if that does not work, a manual apply of the official package for the agreed end state; if that is refused, uninstall and reinstall as in the row above, **after asking the project owner** |
 | official `1.0.0` on `win` | the restore in Step 9 |
 | not starting at all | the relevant masked lines of `Update.exe`'s log go into the findings; uninstall and reinstall as above, **after asking the project owner** |
 
@@ -529,8 +547,8 @@ newer than the installed version.
   -Force`. Set `"useBetaReleases": false` in `settings.json` (create the file with only that key if
   none exists) — with a `win` manifest this means the stable ring with no downgrade, so the launch
   check finds nothing. Then
-  `& "$env:LOCALAPPDATA\WusTechnik.ClaudeUsageTray\Update.exe" apply --norestart --package <checked copy of the .NET rehearsal nupkg>`
-  and relaunch detached.
+  do a manual apply (as described under the recovery table) of the .NET rehearsal nupkg, clear newer
+  packages, and relaunch detached.
   Expected: `sq.version` reads the rehearsal version on channel `win`. Record this as the
   **bootstrap result**. If the apply is refused (for example because of the channel change), record
   the message, go to the recovery table, and report: the gate was not reached, which is not the same
@@ -590,9 +608,9 @@ newer than the installed version.
 - [ ] **Step 9: Restore to the agreed end state.** `Stop-Process -Name ClaudeUsageTray -Force`.
   Then, by the row agreed in Step 1:
   - end state `1.0.0` on `win`: nothing to apply;
-  - any other end state: `Update.exe apply --norestart --package <checked copy of the official
-    package for that row from the recovery kit>`. If the apply is refused, record it and tell the project owner what is and is not
-    restored; when their recorded setting was `true`, the app's own updater will make the move on
+  - any other end state: a manual apply (as described under the recovery table) of the official
+    package for that row from the recovery kit. If the apply is refused, record it and tell the
+    project owner what is and is not restored; when their recorded setting was `true`, the app's own updater will make the move on
     its next check, and when it was absent or `null` they are asked whether to tick *Use beta
     releases* themselves.
 

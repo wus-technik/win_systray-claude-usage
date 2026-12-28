@@ -102,3 +102,14 @@ nothing with them off, and the Rust build is offered `1.0.0` as a downgrade.
 | 5.3 | minor (Codex: important) | plan, Steps 3 and 9 | `Update.exe` deletes the package it is given when it cannot read it. | Valid | Plan: apply a hash-checked copy |
 | 5.4 | minor (Codex: important) | plan, recovery table | Wrong location for the updater's log. | Valid | Corrected |
 | 5.5 | minor | findings, *Preparation* | The .NET package was published before its commit was made. | Valid | Reworded |
+
+**Re-review of the recovery text (`1bd352d..d45df41`):** 5.1 to 5.5 addressed. Walking the whole
+procedure, with an abort at each step, gave five new points, all fixed in the plan:
+
+| # | Severity | Finding | Verified |
+|---|---|---|---|
+| 5.6 | important | PowerShell's `&` does not wait for `Update.exe`, so cleanup and relaunch could run during the swap. Now started with `-Wait`, with exit code, version and channel checked, and an absolute path. | Valid |
+| 5.7 | minor (Codex: important) | During an abort the Rust package stays staged while the owner is being asked. Now the app is stopped and newer packages are moved out first. | Valid |
+| 5.8 | minor | The row for the .NET rehearsal build forced an uninstall, although the updater can apply a lower version. | Valid |
+| 5.9 | minor | The uninstaller deletes the directory seconds after it returns, and needs a readable manifest. | Valid |
+| 5.10 | minor (Codex: important) | Fallback launches could stage from the live feed. Now the setting is turned off first and `Setup.exe` runs silently. | Valid |
