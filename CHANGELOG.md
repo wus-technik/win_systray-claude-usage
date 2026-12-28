@@ -10,6 +10,13 @@ written for the person deciding whether to install it — not for the person who
 
 ## [Unreleased]
 
+## [1.0.1-beta.1] - 2026-12-28
+
+### Fixed
+
+- The weekly reset entered under **Settings → General → Claude Desktop** is now saved. Before, the
+  value was checked and then discarded, so only a hand-edited `settings.json` took effect.
+
 ## [1.0.0] - 2026-11-16
 
 ### Changed
