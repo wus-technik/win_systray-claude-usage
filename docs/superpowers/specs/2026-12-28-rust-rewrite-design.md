@@ -1,9 +1,8 @@
 # Rust rewrite (2.0) — design
 
-Status: approved by the project owner on 2026-12-28, then revised the same day after an independent
-review (`docs/superpowers/reviews/2026-12-28-rust-rewrite-design.md`). The project owner decided the
-two points the review left open (the weekly reset defect and PAC support); the revision as a whole
-is awaiting their approval.
+Status: approved by the project owner on 2026-12-28, in the version revised after an independent
+review (`docs/superpowers/reviews/2026-12-28-rust-rewrite-design.md`). The two points that review
+left open (the weekly reset defect and PAC support) were decided by the project owner.
 
 ## Intent
 
