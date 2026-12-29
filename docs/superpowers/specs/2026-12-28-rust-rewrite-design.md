@@ -388,8 +388,7 @@ The order is risk-first. Each step ends in something that can be checked.
 
 1. **Update-path rehearsal.** Throwaway code, against a private feed (a scratch repository or a
    local feed), never this repository's releases. `Update.exe apply` of a named package is only a
-   packaging smoke check: it bypasses the feed, ring selection, download and staging, and cannot
-   step down a version. The gate is the real path, in both directions:
+   packaging smoke check: it bypasses the feed, ring selection, download and staging. The gate is the real path, in both directions:
    1. An installed official 1.0.2 (see the note below), pointed at the rehearsal feed, opts into
       beta, finds and stages a Rust `2.0.0-alpha.1` on `win-beta`, and applies it through *Restart to update*.
    2. A minimal but update-capable Rust tray (Velopack startup hook, one icon, a ring switch, check,

@@ -119,3 +119,21 @@ procedure, with an abort at each step, gave five new points, all fixed in the pl
 added to the plan as single sentences and not reviewed again: wait for the silent `Setup.exe`; the
 recovery table applies only from Step 3; wait for a running `Update.exe` before an abort; what to do
 when a tool call times out during an apply; name the package for an end state of `1.0.0`.
+
+## Task 5b: the rehearsal re-based on 1.0.2 (`ee3562b..8cb57c3`, `3157b69` on a local rehearsal branch)
+
+The first rehearsal build came from 1.0.0, whose settings dialog crashes when a status page lists 32 or
+more components. It was rebuilt from `v1.0.2-beta.1`, and official `1.0.2` became the stable baseline.
+
+- **Model and command:** `gpt-6.2-astra`, reasoning effort high, `codex exec --sandbox read-only`
+- **Verdict: needs fixes** in Step 9. Version and channel comparisons, package hashes, paths and feed
+  contents were checked and agree. Nothing was run.
+
+| # | Severity | Where | Finding | Verified | What was done |
+|---|---|---|---|---|---|
+| 5b.1 | important | plan, Task 6 Step 9 | If the last apply (`1.0.2` again, on `win-beta`) is refused, no way to the agreed end state is written down. | Valid | Plan: the owner chooses between reinstalling from the `win-beta` `Setup.exe` and staying on `win` |
+| 5b.2 | minor (Codex: important) | plan, recovery table | A refused bootstrap leaves the original version, not the agreed end state. | Valid | Stated in the row |
+| 5b.3 | minor | plan, Steps 2 and 3 | The running app could stage `1.0.2` after `packages\` was checked. | Valid, harmless | Listed again after the stop |
+| 5b.4 | minor | plan, Step 7 | Single instance was not checked after direction 2, although the spec asks for it. | Valid | Added |
+| 5b.5 | minor | design spec, *Order of work* 1 | "Cannot step down a version" contradicts the recovery procedure. | Valid | Removed |
+| 5b.6 | minor | plan, Step 1 | No check that `1.0.2` is still the newest release. | Valid | Added |

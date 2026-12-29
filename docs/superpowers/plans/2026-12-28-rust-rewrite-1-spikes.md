@@ -517,10 +517,10 @@ install directory. The log contains profile paths: quote only masked lines in th
 
 | The install is now | Action |
 |---|---|
-| untouched (the apply in Step 3 was refused) | nothing else |
+| untouched (the apply in Step 3 was refused) | nothing to apply. The install stays at the version recorded in `state-before.txt`; from `1.0.2-beta.1` the app's own updater then offers `1.0.2`, which leads to the agreed end state |
 | the .NET rehearsal build | a manual apply of the official `1.0.2` package for the agreed end state's channel; if that is refused, uninstall and reinstall from that channel's official `Setup.exe` in the recovery kit, **after asking the project owner** |
 | the Rust spike | set `"useBetaReleases": false` as in Step 7, relaunch detached, and in the spike choose `Ring: stable`, `Check and stage`, `Restart to update` to return to official `1.0.2`, then continue with the next row; if that does not work, a manual apply of the official package for the agreed end state; if that is refused, uninstall and reinstall as in the row above, **after asking the project owner** |
-| official `1.0.2` on `win` | the restore in Step 9 |
+| official `1.0.2` on `win` | the restore in Step 9, including its fallback when the apply is refused |
 | official `1.0.2` on `win-beta` | nothing to apply if that is the agreed end state; otherwise a manual apply of the official `1.0.2` `win` package |
 | not starting at all | the relevant masked lines of `Update.exe`'s log go into the findings; uninstall and reinstall as above, **after asking the project owner** |
 
@@ -535,7 +535,8 @@ newer than the installed version.
 
 - [ ] **Step 1: Agree the end state, then get the go-ahead.** Read the current state (version,
   channel, `useBetaReleases` as absent / `null` / `true` / `false`) and tell the project owner
-  which row applies:
+  which row applies. `gh release list` must still show `v1.0.2` as the highest version; if a newer one
+  exists, stop, because the returning build would download it and Steps 7 and 9 would not hold.
 
   | Starting state | End state after the restore |
   |---|---|
@@ -554,7 +555,8 @@ newer than the installed version.
   Create `%LOCALAPPDATA%\ClaudeUsageTrayRehearsal\feed` fresh from `feed-staging-3` and list it.
 
 - [ ] **Step 3: Bootstrap — install the starting point.** `Stop-Process -Name ClaudeUsageTray
-  -Force`. Set `"useBetaReleases": false` in `settings.json` (create the file with only that key if
+  -Force`. List `packages\` and read the installed version again: the running app may have staged
+  something since Step 2. A staged `1.0.2` is harmless; anything else that differs stops here. Set `"useBetaReleases": false` in `settings.json` (create the file with only that key if
   none exists) — with a `win` manifest this means the stable ring with no downgrade, so the launch
   check finds nothing. Then
   do a manual apply (as described under the recovery table) of the .NET rehearsal nupkg (from
@@ -610,7 +612,8 @@ newer than the installed version.
   package. Then `Restart to update`.
   Expected: within 60 s the official 1.0.2 .NET tray appears on its own. Run the post-check against
   `checkpoint-c.json`; expected version `1.0.2`, channel `win`, settings identical to checkpoint C,
-  and after 2 minutes `packages\` still holds nothing newer than `1.0.2`.
+  and after 2 minutes `packages\` still holds nothing newer than `1.0.2`. Then start
+  `current\ClaudeUsageTray.exe` a second time: it must exit at once, with one tray process left.
   **Any deviation is recorded exactly; direction 2 has failed; go to the recovery table.**
 
 - [ ] **Step 8: Remove the rehearsal feed.**
@@ -622,11 +625,17 @@ newer than the installed version.
   - end state `1.0.2` on `win-beta`: a manual apply (as described under the recovery table) of the
     official `1.0.2` `win-beta` package from the recovery kit. It is the version already installed,
     on the other channel; that `Update.exe` accepts this has not been tried. If the apply is
-    refused, record it and tell the project owner that the install stays at `1.0.2` on `win`. The
-    app's own updater will not change the channel now, because `win-beta` offers no higher version.
-    With the recorded setting `true` it follows the beta ring and moves with the next higher
-    release; with it absent or `null` the app follows the installed channel, so they are asked
-    whether to tick *Use beta releases*.
+    refused, record it and read version and channel again. If they still say `1.0.2` on `win`, the
+    app itself cannot make the move now, because `win-beta` offers no higher version. **Ask the project
+    owner** to choose:
+    1. uninstall and reinstall (see the recovery table) with the official `win-beta` `Setup.exe`,
+       which ends in the agreed state; check version and channel afterwards;
+    2. stay on `1.0.2` on `win` and record the restore as incomplete. With the recorded setting `true`
+       the app moves to `win-beta` with the next higher release; with it absent or `null` it follows
+       the installed channel, so ask whether to tick *Use beta releases*.
+
+    If the install no longer reads `1.0.2`, or does not start, go to the recovery table.
+    Until they have answered, the app stays stopped; the steps under **Last** follow either choice.
 
   **Last**, after anything that can write the file: copy `backup\settings.json` over
   `%APPDATA%\ClaudeUsageTray\settings.json` (or delete the file if none existed before) and confirm
@@ -649,7 +658,7 @@ newer than the installed version.
   fresh install of the Rust build from `Setup.exe` (plan 5); Rust's own startup registration and
   uninstall hook — the `Run` value and uninstall entry seen in Task 6 were inherited from the .NET
   install (plan 3); an unmodified official build as the starting point — the rehearsal used a
-  1.0.2-beta.1 build with a changed feed; 1.0.0 was neither the starting nor the returning version,
+  1.0.2-beta.1 build with a changed feed, packaged as 1.0.3-alpha.1 on `win`; 1.0.0 was neither the starting nor the returning version,
   though its update code is the same as 1.0.2's (plan 5, first beta).
 
 - [ ] **Step 2: Write the verdict** as four lines, each *passed*, *failed* or *not reached*:
