@@ -170,7 +170,8 @@ used as given (no `%VAR%` expansion).
 Not settled by the crate: `Update.exe` is a separate binary. A fresh download (not the early return)
 tries to replace it with the one in the target package; an extraction error is only logged and the
 call still returns `Ok`. That it accepts these arguments across a 1.x/2.0 switch and sets
-`VELOPACK_RESTART` on relaunch is inferred; the rehearsal has to show it.
+`VELOPACK_RESTART` on relaunch was inferred. The rehearsal showed the switch working in both directions;
+the variable itself was not checked.
 
 ## Update rehearsal
 
@@ -319,4 +320,60 @@ owner; "log" means read from the spike's log. The log has no warning or error of
 
 ## Not proven by this gate
 
+| Open | Covered by |
+|---|---|
+| Popup placement across two monitors with different scaling; no second monitor was available | plan 3: a check to pass before the popup counts as done |
+| A toast clicked in Action Center after its banner is gone | plan 3 |
+| Behaviour on logoff and shutdown (a posted `WM_QUIT` did not end the idle app) | plan 3 |
+| A beta opt-out persisted in settings by the Rust app | plan 3 |
+| The same-version move between channels, started by the app. `Update.exe` accepts it, shown by hand | plan 3 |
+| Rust's own startup registration and uninstall hook; the `Run` value and uninstall entry seen were inherited from the .NET install | plan 3 |
+| Stable `win` to a Rust build on `win` | plan 5, first stable promotion rehearsal |
+| Discovery and pre-release filtering on the real GitHub source | plan 5, first beta |
+| Delta packages | plan 5 |
+| A fresh install of the Rust build from `Setup.exe` | plan 5 |
+| An official build as the starting point: the rehearsal started from `v1.0.2-beta.1` source with a changed feed, packaged as `1.0.3-alpha.1` on `win`. 1.0.0 was neither start nor return version, though its update code is the same | plan 5, first beta |
+| A packaged and installed MSVC build; only the GNU build was installed | plan 5 |
+| The exe's icon in Explorer, by eye | plan 3 |
+
 ## Verdict
+
+| Line | Verdict |
+|---|---|
+| Bootstrap | **passed** |
+| Update path .NET to Rust | **passed** |
+| Update path Rust to .NET | **passed** |
+| Shell on Slint | **passed** for everything performed. Open: placement across monitors with different scaling, and the toast click in Action Center |
+
+Technically nothing found here rules the rewrite out. Whether it is worth doing is the project owner's decision:
+the download and the install get clearly smaller, while the memory advantage seen in use was small.
+
+### Crate versions to pin
+
+The table under *Toolchain*, with `velopack` at `=1.2.0`, matching the `vpk` that packs the releases,
+and Slint held to its minor version because of `unstable-winit-030`.
+
+### API names for plans 2 to 5
+
+The table under *1.x calls and their Rust items* and the rules under *Behaviour the next task has to
+respect*. The rehearsal confirmed the parts it used: `ExplicitChannel`, `AllowVersionDowngrade`, check, download and
+apply in one session, and the process ending itself on apply.
+
+### Limitations for the project owner to decide
+
+Each needs a decision or a fix before 2.0 ships. The first conflicts with the design.
+
+1. **Updates behind a company proxy or TLS inspection.** The crate's GitHub source ignores the
+   Windows certificate store and the system proxy and has no timeouts. The design requires all three.
+   Proposed: an own `UpdateSource` on the tray's HTTP client.
+2. **Slint's focus and window handle access is marked unstable.** Proposed: accept it, with the version
+   pinned.
+3. **The MSVC exe needs `VCRUNTIME140.dll`.** Proposed: link the C runtime statically and check the
+   imports in CI.
+
+To be handled in the plans, without a decision: a menu on every tray icon; `supportedOS`, `longPathAware`
+and `asInvoker` in the manifest; ending cleanly on logoff.
+
+### README versus code
+
+No difference was recorded during the spike; no systematic comparison was made.
