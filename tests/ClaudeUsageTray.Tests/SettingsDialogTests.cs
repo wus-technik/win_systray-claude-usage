@@ -21,11 +21,14 @@ public class SettingsDialogTests : IDisposable
     private SettingsDialog Dialog(Settings settings, Func<Settings, bool>? save = null,
         bool runAtStartup = true, bool desktopSource = false,
         IReadOnlyDictionary<string, IReadOnlyList<string>>? componentNames = null,
-        UpdateOptions? updateOptions = null, bool canRunAtStartup = true)
+        UpdateOptions? updateOptions = null, bool canRunAtStartup = true,
+        Func<Rectangle>? workingArea = null)
     {
         var dialog = new SettingsDialog(settings, canRunAtStartup, runAtStartup,
             save ?? (_ => true), updateOptions ?? TestUpdateOptions.Inert(), desktopSource,
-            componentNames ?? new Dictionary<string, IReadOnlyList<string>>());
+            componentNames ?? new Dictionary<string, IReadOnlyList<string>>(),
+            // Roomy unless a test says otherwise, so no result depends on the runner's own screen.
+            workingArea: workingArea ?? (() => new Rectangle(0, 0, 4000, 4000)));
         _open.Add(dialog);
         dialog.StartPosition = FormStartPosition.Manual;
         dialog.Location = new System.Drawing.Point(-4000, -4000);
@@ -551,10 +554,7 @@ public class SettingsDialogTests : IDisposable
     private static void ClickLink(SettingsDialog dialog, string hintName, string component)
     {
         var hint = (LinkLabel)Hint(dialog, hintName);
-        var link = hint.Links.Cast<LinkLabel.Link>().Single(l => (string?)l.LinkData == component);
-        typeof(LinkLabel)
-            .GetMethod("OnLinkClicked", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .Invoke(hint, [new LinkLabelLinkClickedEventArgs(link)]);
+        Click(hint, hint.Links.Cast<LinkLabel.Link>().Single(l => (string?)l.LinkData == component));
     }
 
     private static readonly Dictionary<string, IReadOnlyList<string>> TwoPages = new()
@@ -673,6 +673,425 @@ public class SettingsDialogTests : IDisposable
         Assert.Equal("", ClaudeComponents(dialog).Text);
         Assert.Empty(dialog.Draft().StatusSources["claude"]!.Components!);
     }
+
+    /// <summary>GDI+ caps the measurable character ranges of one StringFormat at 32, and a LinkLabel
+    /// spends one per link: a page listing more components than that made the dialog throw.</summary>
+    [Fact]
+    public void APageWithThirtySixComponentsOpensAndEveryNameIsALink()
+    {
+        var names = Enumerable.Range(1, 36).Select(i => $"Component {i:00}").ToArray();
+        var dialog = Dialog(new Settings { StatusSources = Watching() },
+            componentNames: new Dictionary<string, IReadOnlyList<string>> { ["openai"] = names });
+        Tabs(dialog).SelectedTab = (TabPage)dialog.Controls.Find("status", searchAllChildren: true).Single();
+        dialog.PerformLayout();
+
+        var links = HintLabels(dialog, "openAiComponentsHint")
+            .SelectMany(label => label.Links.Cast<LinkLabel.Link>().Select(link => (label, link)))
+            .ToList();
+        Assert.Equal(names, links.Select(l => (string)l.link.LinkData!));
+
+        var (late, lateLink) = links[^1];
+        Click(late, lateLink);
+        Assert.Equal("Component 36", Find<TextBox>(dialog, "openAiComponents")!.Text);
+    }
+
+    /// <summary>Component names are the page's own text and have no length limit we control.</summary>
+    [Fact]
+    public void LongComponentNamesStayInsideThePage()
+    {
+        var names = Enumerable.Range(1, 36)
+            .Select(i => $"Component {i:00} " + string.Concat(Enumerable.Repeat("with a long name ", 6)).Trim())
+            .ToArray();
+        var dialog = Dialog(new Settings { StatusSources = Watching() },
+            componentNames: new Dictionary<string, IReadOnlyList<string>> { ["openai"] = names },
+            workingArea: SmallScreen);
+        var status = (TabPage)dialog.Controls.Find("status", searchAllChildren: true).Single();
+        Tabs(dialog).SelectedTab = status;
+
+        Assert.True(dialog.Height <= SmallScreen().Height,
+            $"dialog is {dialog.Height} px, screen {SmallScreen().Height}");
+        var labels = HintLabels(dialog, "openAiComponentsHint").ToList();
+        Assert.All(labels, label => Assert.True(label.Width <= 320, $"{label.Name} is {label.Width} px wide"));
+        AssertScrollsVertically(status);
+    }
+
+    private static Rectangle SmallScreen() => new(0, 0, 1280, 500);
+
+    private static IReadOnlyDictionary<string, IReadOnlyList<string>> ThirtySix() =>
+        new Dictionary<string, IReadOnlyList<string>>
+        {
+            ["openai"] = Enumerable.Range(1, 36).Select(i => $"Component {i:00}").ToArray(),
+        };
+
+    private static TabPage PageNamed(SettingsDialog d, string name)
+        => (TabPage)d.Controls.Find(name, searchAllChildren: true).Single();
+
+    private static void AssertScrollsVertically(TabPage page)
+    {
+        Assert.True(page.VerticalScroll.Visible, $"{page.Name} has no vertical scrollbar");
+        Assert.False(page.HorizontalScroll.Visible, $"{page.Name} has a horizontal scrollbar");
+        var content = page.Controls[0];
+        Assert.True(content.Width >= content.PreferredSize.Width && content.Right <= page.ClientSize.Width,
+            $"{page.Name}: content {content.Bounds}, needs {content.PreferredSize.Width}, client {page.ClientSize}");
+    }
+
+    private static void AssertButtonsInside(SettingsDialog dialog, Rectangle area)
+    {
+        Assert.True(dialog.Height <= area.Height, $"dialog is {dialog.Height} px, screen {area.Height}");
+        foreach (var name in new[] { "reset", "cancel", "save" })
+        {
+            var button = Button(dialog, name);
+            var bounds = dialog.RectangleToClient(button.Parent!.RectangleToScreen(button.Bounds));
+            Assert.True(dialog.ClientRectangle.Contains(bounds),
+                $"{name} at {bounds}, client {dialog.ClientRectangle}");
+        }
+    }
+
+    [Fact]
+    public void OnASmallScreenThePageScrollsAndTheButtonsStayInside()
+    {
+        var dialog = Dialog(new Settings { StatusSources = Watching() }, componentNames: ThirtySix(),
+            workingArea: SmallScreen);
+        var status = PageNamed(dialog, "status");
+        Tabs(dialog).SelectedTab = status;
+
+        AssertButtonsInside(dialog, SmallScreen());
+        AssertScrollsVertically(status);
+    }
+
+    /// <summary>Short enough that every page scrolls, the widest one included: the status page has
+    /// width to spare, so it alone would not show a scrollbar eating into the content.</summary>
+    [Fact]
+    public void AScrollbarCostsTheWidestPageNoContent()
+    {
+        var area = new Rectangle(0, 0, 1280, 250);
+        var dialog = Dialog(new Settings(), workingArea: () => area);
+        var tabs = Tabs(dialog);
+
+        AssertButtonsInside(dialog, area);
+        foreach (TabPage page in tabs.TabPages)
+        {
+            tabs.SelectedTab = page;
+            AssertScrollsVertically(page);
+        }
+    }
+
+    /// <summary>Driven through window messages, so it covers what a real click does on the way: a
+    /// LinkLabel takes focus on mouse down, and a scrolling page would jump to show the focused label,
+    /// moving the link out from under the pointer.</summary>
+    [Theory]
+    [InlineData("Component 36")] // the very end of the list
+    [InlineData("Component 30")] // the end of the tall first label, whose top is scrolled out of view
+    public void ANameFarDownCanBeScrolledToAndClicked(string component)
+    {
+        var dialog = Dialog(new Settings { StatusSources = Watching() }, componentNames: ThirtySix(),
+            // Short enough that, scrolled to the end, the first label starts above the viewport.
+            workingArea: () => new Rectangle(0, 0, 1280, 330));
+        var status = PageNamed(dialog, "status");
+        Tabs(dialog).SelectedTab = status;
+        var label = HintLabels(dialog, "openAiComponentsHint")
+            .Single(l => l.Links.Cast<LinkLabel.Link>().Any(x => (string?)x.LinkData == component));
+
+        // Far enough to show the last line, then read where the scrolling really ended up.
+        status.AutoScrollPosition = new Point(0, 100_000);
+        var scrolled = status.AutoScrollPosition;
+        var point = PointOn(label, component);
+        Assert.True(status.ClientRectangle.Contains(status.PointToClient(label.PointToScreen(point))),
+            $"{component} cannot be scrolled into view");
+
+        var position = (nint)((point.Y << 16) | point.X);
+        SendMessage(label.Handle, 0x0200 /* WM_MOUSEMOVE */, 0, position);
+        SendMessage(label.Handle, 0x0201 /* WM_LBUTTONDOWN */, 1, position);
+        SendMessage(label.Handle, 0x0202 /* WM_LBUTTONUP */, 0, position);
+
+        Assert.Equal(scrolled, status.AutoScrollPosition);
+        Assert.Equal(component, Find<TextBox>(dialog, "openAiComponents")!.Text);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint SendMessage(nint window, int message, nint wParam, nint lParam);
+
+    /// <summary>A pixel of the label that hits the named link.</summary>
+    private static Point PointOn(LinkLabel label, string component)
+    {
+        var hit = typeof(LinkLabel).GetMethod("PointInLink",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        for (int y = label.Height - 2; y >= 0; y -= 3)
+            for (int x = 1; x < label.Width; x += 3)
+                if (hit.Invoke(label, [x, y]) is LinkLabel.Link link && (string?)link.LinkData == component)
+                    return new Point(x, y);
+        throw new InvalidOperationException($"no pixel of {label.Name} hits {component}");
+    }
+
+    [Fact]
+    public void WhenEverythingFitsNothingScrollsAndTheSizeIsThePagesOwn()
+    {
+        var dialog = Dialog(new Settings { StatusSources = Watching() }, componentNames: ThirtySix());
+        var tabs = Tabs(dialog);
+        var inset = tabs.Size - tabs.DisplayRectangle.Size;
+        var pages = tabs.TabPages.Cast<TabPage>().ToList();
+
+        Assert.Equal(pages.Max(p => p.Controls[0].PreferredSize.Height + p.Padding.Vertical) + inset.Height,
+            tabs.Height);
+        // No room set aside for a scrollbar: the widest page, or the tab headers if those are wider.
+        var headers = Enumerable.Range(0, tabs.TabCount).Sum(i => tabs.GetTabRect(i).Width);
+        Assert.Equal(Math.Max(headers,
+                pages.Max(p => p.Controls[0].PreferredSize.Width + p.Padding.Horizontal) + inset.Width),
+            tabs.Width);
+        foreach (var page in pages)
+        {
+            tabs.SelectedTab = page;
+            Assert.False(page.VerticalScroll.Visible, $"{page.Name} scrolls");
+            Assert.False(page.HorizontalScroll.Visible, $"{page.Name} scrolls sideways");
+        }
+    }
+
+    private const int WmMouseWheel = 0x020A;
+
+    /// <summary>One notch towards the user: next item in a combo, one down in a spinner.</summary>
+    private static void WheelDown(Control target)
+        => SendMessage(target.Handle, WmMouseWheel, unchecked((nint)(int)0xFF880000), 0);
+
+    /// <summary>A dialog with every page built and each wheel-sensitive control away from its ends.</summary>
+    private SettingsDialog WheelDialog(Rectangle area)
+    {
+        var dialog = new SettingsDialog(new Settings(), true, true, _ => true, TestUpdateOptions.Inert(),
+            desktopSource: false, new Dictionary<string, IReadOnlyList<string>>(),
+            CodexState.Available, () => area);
+        _open.Add(dialog);
+        dialog.StartPosition = FormStartPosition.Manual;
+        dialog.Location = new Point(-4000, -4000);
+        dialog.Show();
+        foreach (var (name, value) in new[] { ("red", 80), ("orange", 40), ("staleness", 30), ("desktopStaleness", 24) })
+            Spinner(dialog, name).Value = value;
+        return dialog;
+    }
+
+    private static string ValueOf(Control control) => control is ComboBox combo
+        ? combo.SelectedIndex.ToString()
+        : ((NumericUpDown)control).Value.ToString();
+
+    /// <summary>The control's own window, then its children: a spinner's edit box and arrows are what
+    /// the pointer is really over.</summary>
+    public static TheoryData<string, string, int> WheelTargets()
+    {
+        var data = new TheoryData<string, string, int>();
+        foreach (var (page, name) in new[] { ("status", "notifyLevel"), ("codex", "codexNotifyLevel") })
+            data.Add(page, name, -1);
+        foreach (var (page, name) in new[] { ("appearance", "orange"), ("appearance", "red"),
+                     ("general", "staleness"), ("general", "desktopStaleness") })
+            foreach (var child in new[] { -1, 0, 1 })
+                data.Add(page, name, child);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(WheelTargets))]
+    public void OnAScrollingPageTheWheelScrollsAndChangesNothing(string pageName, string name, int child)
+    {
+        var dialog = WheelDialog(new Rectangle(0, 0, 1280, 220));
+        var page = PageNamed(dialog, pageName);
+        Tabs(dialog).SelectedTab = page;
+        AssertScrollsVertically(page);
+        var control = Find<Control>(dialog, name)!;
+        var before = ValueOf(control);
+        // From the top: focus may have scrolled the page already, which must not count as the wheel.
+        page.AutoScrollPosition = Point.Empty;
+        Assert.Equal(0, page.AutoScrollPosition.Y);
+
+        WheelDown(child < 0 ? control : control.Controls[child]);
+
+        Assert.Equal(before, ValueOf(control));
+        Assert.True(page.AutoScrollPosition.Y < 0, $"{pageName} did not scroll: {page.AutoScrollPosition}");
+    }
+
+    [Theory]
+    [MemberData(nameof(WheelTargets))]
+    public void OnAPageWithoutAScrollbarTheWheelChangesTheValueAsBefore(string pageName, string name, int child)
+    {
+        var dialog = WheelDialog(new Rectangle(0, 0, 4000, 4000));
+        var page = PageNamed(dialog, pageName);
+        Tabs(dialog).SelectedTab = page;
+        var control = Find<Control>(dialog, name)!;
+        var before = ValueOf(control);
+
+        WheelDown(child < 0 ? control : control.Controls[child]);
+
+        Assert.NotEqual(before, ValueOf(control));
+    }
+
+    [Fact]
+    public void WithTheListOpenTheWheelStaysInTheList()
+    {
+        var dialog = WheelDialog(new Rectangle(0, 0, 1280, 220));
+        var page = PageNamed(dialog, "status");
+        Tabs(dialog).SelectedTab = page;
+        var combo = Combo(dialog, "notifyLevel");
+        page.ScrollControlIntoView(combo);
+        var scrolled = page.AutoScrollPosition;
+        combo.DroppedDown = true;
+
+        WheelDown(combo);
+
+        Assert.Equal(scrolled, page.AutoScrollPosition);
+        combo.DroppedDown = false;
+    }
+
+    /// <summary>A dialog positioned by the app, not by hand, on a screen the test can change.</summary>
+    private SettingsDialog OnScreen(Func<Rectangle> area, bool desktopSource = false)
+    {
+        var dialog = Dialog(new Settings(), save: _ => false, workingArea: area, desktopSource: desktopSource);
+        dialog.StartPosition = FormStartPosition.CenterScreen;
+        return dialog;
+    }
+
+    /// <summary>The error line grows the window before the refit looks at it.</summary>
+    [Fact]
+    public void AFailedSaveDoesNotLeaveTheWindowOverTheBottomEdge()
+    {
+        var area = new Rectangle(-6000, -6000, 1600, 4000);
+        var dialog = OnScreen(() => area);
+        area.Height = dialog.Height + 100; // room for the line, so nothing is capped
+        dialog.Location = new Point(area.Left + 10, area.Bottom - dialog.Height);
+
+        Button(dialog, "save").PerformClick();
+
+        Assert.True(area.Contains(dialog.Bounds), $"dialog at {dialog.Bounds}, screen {area}");
+    }
+
+    [Fact]
+    public void ARefitThatChangesNoSizeLeavesADraggedWindowWhereItIs()
+    {
+        var area = new Rectangle(-6000, -6000, 1600, 4000);
+        var dialog = OnScreen(() => area);
+        Button(dialog, "save").PerformClick(); // the error line is in place from here on
+        var dragged = new Point(area.Left - 100, area.Top + 10);
+        dialog.Location = dragged;
+
+        Button(dialog, "save").PerformClick();
+
+        Assert.Equal(dragged, dialog.Location);
+    }
+
+    private static void Raise(SettingsDialog dialog, string method)
+        => typeof(Form).GetMethod(method,
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .Invoke(dialog, [EventArgs.Empty]);
+
+    /// <summary>Win+Shift+Arrow moves the window without a size-move loop.</summary>
+    [Fact]
+    public void AMoveWithoutADragToAShorterScreenRefits()
+    {
+        var area = new Rectangle(-6000, -6000, 1600, 4000);
+        var dialog = OnScreen(() => area);
+
+        area = new Rectangle(-6000, -6000, 1600, 300);
+        dialog.Location = new Point(area.Left + 20, area.Top + 20);
+        Application.DoEvents();
+
+        Assert.True(area.Contains(dialog.Bounds), $"dialog at {dialog.Bounds}, screen {area}");
+    }
+
+    [Fact]
+    public void ADragIsNotInterruptedByARefit()
+    {
+        var area = new Rectangle(-6000, -6000, 1600, 4000);
+        var dialog = OnScreen(() => area);
+        var size = dialog.Size;
+
+        Raise(dialog, "OnResizeBegin");
+        area = new Rectangle(-6000, -6000, 1600, 300);
+        dialog.Location = new Point(area.Left + 20, area.Top + 20);
+        Application.DoEvents();
+        Assert.Equal(size, dialog.Size);
+
+        Raise(dialog, "OnResizeEnd");
+        Assert.True(dialog.Height <= area.Height, $"dialog is {dialog.Height} px, screen {area.Height}");
+    }
+
+    /// <summary>The refits after opening (a found update, the anchor error, a failed save) each add
+    /// something; none of it may push the window past the screen.</summary>
+    [Fact]
+    public void TheCapHoldsThroughTheRefitsAfterOpening()
+    {
+        var dialog = Dialog(new Settings { StatusSources = Watching() }, componentNames: ThirtySix(),
+            workingArea: SmallScreen, desktopSource: true, save: _ => false,
+            updateOptions: FindsUpdate("1.10.0-beta.12"));
+        var tabs = Tabs(dialog);
+
+        tabs.SelectedTab = PageNamed(dialog, "about");
+        Button(dialog, "checkUpdates").PerformClick();
+        AssertButtonsInside(dialog, SmallScreen());
+
+        tabs.SelectedTab = PageNamed(dialog, "general");
+        Find<TextBox>(dialog, "weeklyAnchor")!.Text = "Donnerstag";
+        AssertButtonsInside(dialog, SmallScreen());
+
+        Button(dialog, "save").PerformClick();
+        Assert.True(Find<Label>(dialog, "error")!.Visible);
+        AssertButtonsInside(dialog, SmallScreen());
+
+        var status = PageNamed(dialog, "status");
+        tabs.SelectedTab = status;
+        AssertScrollsVertically(status);
+    }
+
+    /// <summary>Moving to another screen of the same DPI raises no DPI change.</summary>
+    [Fact]
+    public void AfterAMoveToAnotherScreenTheWindowFitsThatScreen()
+    {
+        var area = new Rectangle(0, 0, 4000, 4000);
+        var dialog = Dialog(new Settings { StatusSources = Watching() }, componentNames: ThirtySix(),
+            workingArea: () => area);
+        var uncapped = dialog.Size;
+        void EndMove() => typeof(Form).GetMethod("OnResizeEnd",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .Invoke(dialog, [EventArgs.Empty]);
+
+        area = SmallScreen();
+        EndMove();
+        Assert.True(dialog.Height <= area.Height, $"dialog is {dialog.Height} px, screen {area.Height}");
+
+        area = new Rectangle(0, 0, 4000, 4000);
+        EndMove();
+        Assert.Equal(uncapped, dialog.Size);
+    }
+
+    /// <summary>CenterScreen places the window by its size before the tabs are fitted, so a tall one
+    /// would hang off the bottom. Only the handle is created; nothing is shown.</summary>
+    [Fact]
+    public void ACappedDialogOpensWhollyOnItsScreen()
+    {
+        var area = new Rectangle(-6000, -6000, 1280, 500);
+        var dialog = new SettingsDialog(new Settings(), false, false, _ => true, TestUpdateOptions.Inert(),
+            desktopSource: false, ThirtySix(), workingArea: () => area);
+        _open.Add(dialog);
+        dialog.CreateControl();
+        _ = dialog.Handle;
+
+        Assert.True(area.Contains(dialog.Bounds), $"dialog at {dialog.Bounds}, screen {area}");
+    }
+
+    /// <summary>"&amp;" is part of a name, not a mnemonic marker: read as one it disappears from the
+    /// caption and shifts every later link by a character.</summary>
+    [Fact]
+    public void AnAmpersandInAComponentNameIsShown()
+    {
+        var dialog = Dialog(new Settings { StatusSources = Watching() },
+            componentNames: new Dictionary<string, IReadOnlyList<string>> { ["openai"] = ["Files & Uploads"] });
+
+        Assert.All(HintLabels(dialog, "openAiComponentsHint"), label => Assert.False(label.UseMnemonic));
+    }
+
+    /// <summary>The hint's labels in reading order: the named one and whatever continues it.</summary>
+    private static IEnumerable<LinkLabel> HintLabels(SettingsDialog d, string name)
+        => Hint(d, name).Parent!.Controls.OfType<LinkLabel>()
+            .Where(label => label.Name.StartsWith(name, StringComparison.Ordinal));
+
+    private static void Click(LinkLabel label, LinkLabel.Link link)
+        => typeof(LinkLabel)
+            .GetMethod("OnLinkClicked", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .Invoke(label, [new LinkLabelLinkClickedEventArgs(link)]);
 
     [Fact]
     public void TheSettingsAreSplitAcrossFourTabs()

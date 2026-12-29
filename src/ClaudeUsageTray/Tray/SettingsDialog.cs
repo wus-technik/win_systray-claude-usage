@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using ClaudeUsageTray.Core;
 
 namespace ClaudeUsageTray.Tray;
@@ -31,6 +32,7 @@ public sealed class SettingsDialog : Form
     private bool _openAiWatchEdited;
     private readonly bool _canRunAtStartup;
     private readonly Func<Settings, bool> _save;
+    private readonly Func<Rectangle> _workingArea;
 
     private readonly RadioButton _modeFive = new() { Name = "modeFive", Text = "5-hour window only", AutoSize = true };
     private readonly RadioButton _modeSeven = new() { Name = "modeSeven", Text = "7-day window only", AutoSize = true };
@@ -40,14 +42,14 @@ public sealed class SettingsDialog : Form
     private readonly RadioButton _codexModeBoth = new() { Name = "codexModeBoth", Text = "Both", AutoSize = true };
     private readonly CheckBox _codexNotify = new()
         { Name = "codexNotify", Text = "Notify when a Codex limit turns", AutoSize = true };
-    private readonly ComboBox _codexNotifyLevel = new()
+    private readonly ComboBox _codexNotifyLevel = new PageComboBox()
         { Name = "codexNotifyLevel", DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
     private readonly CheckBox _startup = new() { Name = "startup", Text = "Run at startup", AutoSize = true };
-    private readonly NumericUpDown _orange = new() { Name = "orange", Minimum = 0, Maximum = 99, Width = 60 };
-    private readonly NumericUpDown _red = new() { Name = "red", Minimum = 1, Maximum = 100, Width = 60 };
+    private readonly NumericUpDown _orange = new PageSpinner() { Name = "orange", Minimum = 0, Maximum = 99, Width = 60 };
+    private readonly NumericUpDown _red = new PageSpinner() { Name = "red", Minimum = 1, Maximum = 100, Width = 60 };
     private readonly CheckBox _paceColors = new() { Name = "paceColors", Text = "Colour by pace (usage against time elapsed)", AutoSize = true };
-    private readonly NumericUpDown _staleness = new() { Name = "staleness", Minimum = 0, Maximum = 1440, Width = 60 };
-    private readonly NumericUpDown _desktopStaleness = new() { Name = "desktopStaleness", Minimum = 1, Maximum = 168, Width = 60 };
+    private readonly NumericUpDown _staleness = new PageSpinner() { Name = "staleness", Minimum = 0, Maximum = 1440, Width = 60 };
+    private readonly NumericUpDown _desktopStaleness = new PageSpinner() { Name = "desktopStaleness", Minimum = 1, Maximum = 168, Width = 60 };
     private readonly TextBox _weeklyAnchor = new() { Name = "weeklyAnchor", Width = 120 };
     private readonly Label _weeklyAnchorError = new()
     {
@@ -97,23 +99,12 @@ public sealed class SettingsDialog : Form
         { Text = "Components (comma-separated, blank = all)", AutoSize = true };
     // Mouse shortcuts into the box above, not tab stops: a page list runs to a dozen names, and
     // walking every one of them with Tab would bury the controls between them.
-    private readonly LinkLabel _claudeComponentsHint = new()
-    {
-        Name = "claudeComponentsHint",
-        AutoSize = true,
-        MaximumSize = new Size(320, 0),
-        ForeColor = SystemColors.GrayText,
-    };
-    private readonly LinkLabel _openAiComponentsHint = new()
-    {
-        Name = "openAiComponentsHint",
-        AutoSize = true,
-        MaximumSize = new Size(320, 0),
-        ForeColor = SystemColors.GrayText,
-    };
+    // Containers: a long page list is split over several link labels (see ComponentHint).
+    private readonly TableLayoutPanel _claudeComponentsHint = HintPanel();
+    private readonly TableLayoutPanel _openAiComponentsHint = HintPanel();
     private readonly CheckBox _notifyUsage = new()
         { Name = "notifyUsage", Text = "Notify when a limit turns", AutoSize = true };
-    private readonly ComboBox _notifyLevel = new()
+    private readonly ComboBox _notifyLevel = new PageComboBox()
         { Name = "notifyLevel", DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
     private readonly CheckBox _notifyClaude = new()
         { Name = "notifyClaude", Text = "Notify when Claude platform status changes", AutoSize = true };
@@ -128,6 +119,10 @@ public sealed class SettingsDialog : Form
     private string? _releaseNotes;
     private string? _latestVersion;
     private bool _suspendSync;
+    /// <summary>The size of the area the last fit was made for, and of the window it left.</summary>
+    private Size _fittedArea;
+    private Size _fittedSize;
+    private bool _moving;
 
     /// <param name="settings">The live settings. Cloned immediately; never mutated by this form.</param>
     /// <param name="canRunAtStartup">False outside the installed app, where there is no launcher to register.</param>
@@ -148,11 +143,14 @@ public sealed class SettingsDialog : Form
     /// user has opened this dialog to turn a page back on and narrow it. A missing or empty entry
     /// reads "not fetched yet".</param>
     /// <param name="codexState">Availability at open time; the Codex page follows the data.</param>
+    /// <param name="workingArea">The area the window must stay within; defaults to the working area
+    /// of the screen it is on. For tests.</param>
     public SettingsDialog(Settings settings, bool canRunAtStartup, bool runAtStartup,
         Func<Settings, bool> save, UpdateOptions updates, bool desktopSource,
         IReadOnlyDictionary<string, IReadOnlyList<string>> componentNames,
-        CodexState codexState = CodexState.Unknown)
+        CodexState codexState = CodexState.Unknown, Func<Rectangle>? workingArea = null)
     {
+        _workingArea = workingArea ?? (() => Screen.FromHandle(Handle).WorkingArea);
         _draft = Clone(settings);
         _codexState = codexState;
         _canRunAtStartup = canRunAtStartup;
@@ -162,8 +160,10 @@ public sealed class SettingsDialog : Form
         _updateState = updates.InitialState;
         _latestVersion = updates.LatestVersion;
         _releaseNotes = updates.InitialReleaseNotes;
-        FillHint(_claudeComponentsHint, _claudeComponents, componentNames, StatusSourceRegistry.Claude.Id);
-        FillHint(_openAiComponentsHint, _openAiComponents, componentNames, StatusSourceRegistry.OpenAi.Id);
+        FillHint(_claudeComponentsHint, "claudeComponentsHint", _claudeComponents,
+            componentNames, StatusSourceRegistry.Claude.Id);
+        FillHint(_openAiComponentsHint, "openAiComponentsHint", _openAiComponents,
+            componentNames, StatusSourceRegistry.OpenAi.Id);
 
         Text = AppInfo.Window("Settings");
         Icon = AppIcon.Value;
@@ -238,8 +238,39 @@ public sealed class SettingsDialog : Form
         if (IsHandleCreated) BeginInvoke(() => FitTabsToLargestPage());
     }
 
+    protected override void OnResizeBegin(EventArgs e)
+    {
+        base.OnResizeBegin(e);
+        _moving = true;
+    }
+
+    /// <summary>A move to another screen of the same DPI raises no DPI change, so the end of a move
+    /// is where a different working area shows up.</summary>
+    protected override void OnResizeEnd(EventArgs e)
+    {
+        base.OnResizeEnd(e);
+        _moving = false;
+        RefitIfAreaChanged();
+    }
+
+    /// <summary>For moves without a drag, such as Win+Shift+Arrow, which raise no ResizeEnd. Deferred,
+    /// so the window is not resized in the middle of being moved.</summary>
+    protected override void OnLocationChanged(EventArgs e)
+    {
+        base.OnLocationChanged(e);
+        if (!_moving && !_fittedArea.IsEmpty && IsHandleCreated) BeginInvoke(RefitIfAreaChanged);
+    }
+
+    private void RefitIfAreaChanged()
+    {
+        if (!_moving && WindowState == FormWindowState.Normal && _workingArea().Size != _fittedArea)
+            FitTabsToLargestPage();
+    }
+
     /// <summary>Fixed at the largest page, not re-measured per tab: the height then comes from the
     /// tallest group rather than the sum of all of them, and switching tabs never resizes the window.
+    /// Capped so that the window stays within its screen; a page that then does not fit scrolls, and
+    /// the buttons below the tabs stay where they are.
     ///
     /// <paramref name="growOnly"/> for the re-fits that follow content appearing after the window is
     /// already on screen (a found update, the anchor error): the page must not clip, but a dialog
@@ -256,9 +287,22 @@ public sealed class SettingsDialog : Form
                 Math.Max(content.Height, needed.Height + page.Padding.Vertical));
         }
 
-        var wanted = content + (_tabs.Size - _tabs.DisplayRectangle.Size);
+        var inset = _tabs.Size - _tabs.DisplayRectangle.Size;
+        var wanted = content + inset;
+        if (growOnly) wanted.Height = Math.Max(wanted.Height, _tabs.Height);
+
+        // Everything that is not the tabs: window frame, padding, error line and button row.
+        var area = _workingArea();
+        _fittedArea = area.Size;
+        var chrome = Height - ClientSize.Height + Padding.Vertical
+            + _tabs.Parent!.PreferredSize.Height - _tabs.Height;
+        wanted.Height = DialogFit.Height(wanted.Height, chrome, area.Height);
+        // A scrolling page gives up this much of its width, which would otherwise cover content.
+        if (content.Height > wanted.Height - inset.Height)
+            wanted.Width += SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi);
+
         _tabs.Size = growOnly
-            ? new Size(Math.Max(wanted.Width, _tabs.Width), Math.Max(wanted.Height, _tabs.Height))
+            ? new Size(Math.Max(wanted.Width, _tabs.Width), wanted.Height)
             : wanted;
 
         // Multiline is off: a control narrower than its own headers grows scroll arrows instead of
@@ -268,24 +312,97 @@ public sealed class SettingsDialog : Form
         // If it still has no handle the guard is skipped rather than guessed at: the width then stands
         // as measured, and a control narrower than its headers would show scroll arrows.
         _tabs.CreateControl();
-        if (!_tabs.IsHandleCreated) return;
+        if (_tabs.IsHandleCreated)
+        {
+            int headers = 0;
+            for (int index = 0; index < _tabs.TabPages.Count; index++) headers += _tabs.GetTabRect(index).Width;
+            if (headers > _tabs.Width) _tabs.Width = headers;
+        }
 
-        int headers = 0;
-        for (int index = 0; index < _tabs.TabPages.Count; index++) headers += _tabs.GetTabRect(index).Width;
-        if (headers > _tabs.Width) _tabs.Width = headers;
+        // Compared with the last fit, not with the size on entry: a shown error line has already
+        // grown the window by then. An unchanged window stays wherever the user dragged it.
+        if (Size != _fittedSize) KeepOnScreen(area);
+        _fittedSize = Size;
+    }
+
+    /// <summary>CenterScreen placed the window by the size it had before the fit, so a tall one can
+    /// hang over an edge. A position set by hand is left alone.</summary>
+    private void KeepOnScreen(Rectangle area)
+    {
+        if (StartPosition == FormStartPosition.Manual) return;
+        Location = new Point(
+            DialogFit.Position(Left, Width, area.Left, area.Width),
+            DialogFit.Position(Top, Height, area.Top, area.Height));
     }
 
     private static TabPage Page(string name, string text, Control content)
     {
-        content.Dock = DockStyle.Fill;
-        var page = new TabPage(text)
+        // Top, not Fill: a filled child never exceeds its page, so there would be nothing to scroll.
+        content.Dock = DockStyle.Top;
+        var page = new ScrollPage
         {
+            Text = text,
             Name = name,
             Padding = new Padding(8),
+            AutoScroll = true,
             UseVisualStyleBackColor = true,
         };
         page.Controls.Add(content);
         return page;
+    }
+
+    /// <summary>A tab page that stays put when a hint label takes focus. A LinkLabel does so on mouse
+    /// down, and scrolling to show it would move the link away before the button comes up. The hint
+    /// labels are the ones outside the Tab walk, so whatever the keyboard reaches still scrolls into
+    /// view.</summary>
+    private sealed class ScrollPage : TabPage
+    {
+        protected override Point ScrollToControl(Control activeControl)
+            => activeControl is LinkLabel { TabStop: false }
+                ? AutoScrollPosition
+                : base.ScrollToControl(activeControl);
+    }
+
+    /// <summary>A wheel tick over a combo or spinner changes its value, so scrolling a page would edit
+    /// whatever passed under the pointer. While the control's page has a scrollbar, the tick goes to
+    /// the page instead; true when it did.</summary>
+    private static bool ScrolledPage(Control control, ref Message message)
+    {
+        if (message.Msg != WmMouseWheel) return false;
+
+        var parent = control.Parent;
+        while (parent is not (null or ScrollPage)) parent = parent.Parent;
+        if (parent is not ScrollPage { VerticalScroll.Visible: true } page) return false;
+
+        SendMessage(page.Handle, message.Msg, message.WParam, message.LParam);
+        message.Result = 0;
+        return true;
+    }
+
+    private const int WmMouseWheel = 0x020A;
+
+    [DllImport("user32.dll")]
+    private static extern nint SendMessage(nint window, int message, nint wParam, nint lParam);
+
+    private sealed class PageComboBox : ComboBox
+    {
+        protected override void WndProc(ref Message m)
+        {
+            // An open list is what the wheel is meant for. The message is tested first: DroppedDown
+            // itself sends one to this window, so asking on every message would recurse.
+            if (m.Msg == WmMouseWheel && !DroppedDown && ScrolledPage(this, ref m)) return;
+            base.WndProc(ref m);
+        }
+    }
+
+    /// <summary>The edit box and arrows inside pass their wheel messages up to this window, so this
+    /// one override covers them.</summary>
+    private sealed class PageSpinner : NumericUpDown
+    {
+        protected override void WndProc(ref Message m)
+        {
+            if (!ScrolledPage(this, ref m)) base.WndProc(ref m);
+        }
     }
 
     /// <summary>An empty page body, sized to its content. The pages differ only in what goes in.</summary>
@@ -470,17 +587,39 @@ public sealed class SettingsDialog : Form
     /// <summary>The page's own component names, each one a link that adds it to the filter beside it.
     /// Still never a prefill: the box shows exactly what is stored until the user clicks a name, so
     /// "blank = all" stays literally true for anyone who clicks nothing.</summary>
-    private static void FillHint(LinkLabel hint, TextBox box,
+    private static void FillHint(TableLayoutPanel panel, string name, TextBox box,
         IReadOnlyDictionary<string, IReadOnlyList<string>> names, string sourceId)
     {
-        var caption = ComponentHint.For(names.TryGetValue(sourceId, out var list) ? list : null);
-        hint.Text = caption.Text;
-        // Setting Text gives the label one link over the whole caption; the names replace it.
-        hint.Links.Clear();
-        foreach (var link in caption.Links) hint.Links.Add(link.Start, link.Length, link.Name);
-        // After the links, not before: adding one turns TabStop back on.
-        hint.TabStop = false;
-        hint.LinkClicked += (_, e) => box.Text = ComponentFilter.Append(box.Text, (string)e.Link!.LinkData!);
+        var pieces = ComponentHint.For(names.TryGetValue(sourceId, out var list) ? list : null);
+        foreach (var piece in pieces)
+        {
+            var hint = new LinkLabel
+            {
+                Name = panel.Controls.Count == 0 ? name : name + panel.Controls.Count,
+                AutoSize = true,
+                MaximumSize = new Size(320, 0),
+                ForeColor = SystemColors.GrayText,
+                UseMnemonic = false, // an "&" in a page's component name is just text
+                Margin = Padding.Empty,
+                Text = piece.Text,
+            };
+            // Setting Text gives the label one link over the whole caption; the names replace it.
+            hint.Links.Clear();
+            foreach (var link in piece.Links) hint.Links.Add(link.Start, link.Length, link.Name);
+            // After the links, not before: adding one turns TabStop back on.
+            hint.TabStop = false;
+            hint.LinkClicked += (_, e) => box.Text = ComponentFilter.Append(box.Text, (string)e.Link!.LinkData!);
+            panel.Controls.Add(hint);
+        }
+    }
+
+    /// <summary>Holds one page's hint labels, flush against each other so they read as one list, and
+    /// enables or disables them together.</summary>
+    private static TableLayoutPanel HintPanel()
+    {
+        var panel = PagePanel();
+        panel.Margin = Padding.Empty;
+        return panel;
     }
 
     /// <summary>Labelled spinners with their units trailing. Every spinner passed in one call shares
@@ -835,6 +974,8 @@ public sealed class SettingsDialog : Form
         // Same wording as the tray menu's own failure line, so the two never disagree.
         _error.Text = "Settings could not be saved.";
         _error.Visible = true;
+        // The line needs room of its own, which a capped window has to take from the tabs.
+        if (IsHandleCreated) FitTabsToLargestPage(growOnly: true);
         return false;
     }
 
