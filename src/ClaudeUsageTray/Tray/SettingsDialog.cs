@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using ClaudeUsageTray.Core;
 
 namespace ClaudeUsageTray.Tray;
@@ -41,14 +42,14 @@ public sealed class SettingsDialog : Form
     private readonly RadioButton _codexModeBoth = new() { Name = "codexModeBoth", Text = "Both", AutoSize = true };
     private readonly CheckBox _codexNotify = new()
         { Name = "codexNotify", Text = "Notify when a Codex limit turns", AutoSize = true };
-    private readonly ComboBox _codexNotifyLevel = new()
+    private readonly ComboBox _codexNotifyLevel = new PageComboBox()
         { Name = "codexNotifyLevel", DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
     private readonly CheckBox _startup = new() { Name = "startup", Text = "Run at startup", AutoSize = true };
-    private readonly NumericUpDown _orange = new() { Name = "orange", Minimum = 0, Maximum = 99, Width = 60 };
-    private readonly NumericUpDown _red = new() { Name = "red", Minimum = 1, Maximum = 100, Width = 60 };
+    private readonly NumericUpDown _orange = new PageSpinner() { Name = "orange", Minimum = 0, Maximum = 99, Width = 60 };
+    private readonly NumericUpDown _red = new PageSpinner() { Name = "red", Minimum = 1, Maximum = 100, Width = 60 };
     private readonly CheckBox _paceColors = new() { Name = "paceColors", Text = "Colour by pace (usage against time elapsed)", AutoSize = true };
-    private readonly NumericUpDown _staleness = new() { Name = "staleness", Minimum = 0, Maximum = 1440, Width = 60 };
-    private readonly NumericUpDown _desktopStaleness = new() { Name = "desktopStaleness", Minimum = 1, Maximum = 168, Width = 60 };
+    private readonly NumericUpDown _staleness = new PageSpinner() { Name = "staleness", Minimum = 0, Maximum = 1440, Width = 60 };
+    private readonly NumericUpDown _desktopStaleness = new PageSpinner() { Name = "desktopStaleness", Minimum = 1, Maximum = 168, Width = 60 };
     private readonly TextBox _weeklyAnchor = new() { Name = "weeklyAnchor", Width = 120 };
     private readonly Label _weeklyAnchorError = new()
     {
@@ -103,7 +104,7 @@ public sealed class SettingsDialog : Form
     private readonly TableLayoutPanel _openAiComponentsHint = HintPanel();
     private readonly CheckBox _notifyUsage = new()
         { Name = "notifyUsage", Text = "Notify when a limit turns", AutoSize = true };
-    private readonly ComboBox _notifyLevel = new()
+    private readonly ComboBox _notifyLevel = new PageComboBox()
         { Name = "notifyLevel", DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
     private readonly CheckBox _notifyClaude = new()
         { Name = "notifyClaude", Text = "Notify when Claude platform status changes", AutoSize = true };
@@ -118,8 +119,10 @@ public sealed class SettingsDialog : Form
     private string? _releaseNotes;
     private string? _latestVersion;
     private bool _suspendSync;
-    /// <summary>The size of the area the last fit was made for.</summary>
+    /// <summary>The size of the area the last fit was made for, and of the window it left.</summary>
     private Size _fittedArea;
+    private Size _fittedSize;
+    private bool _moving;
 
     /// <param name="settings">The live settings. Cloned immediately; never mutated by this form.</param>
     /// <param name="canRunAtStartup">False outside the installed app, where there is no launcher to register.</param>
@@ -235,12 +238,33 @@ public sealed class SettingsDialog : Form
         if (IsHandleCreated) BeginInvoke(() => FitTabsToLargestPage());
     }
 
+    protected override void OnResizeBegin(EventArgs e)
+    {
+        base.OnResizeBegin(e);
+        _moving = true;
+    }
+
     /// <summary>A move to another screen of the same DPI raises no DPI change, so the end of a move
     /// is where a different working area shows up.</summary>
     protected override void OnResizeEnd(EventArgs e)
     {
         base.OnResizeEnd(e);
-        if (_workingArea().Size != _fittedArea) FitTabsToLargestPage();
+        _moving = false;
+        RefitIfAreaChanged();
+    }
+
+    /// <summary>For moves without a drag, such as Win+Shift+Arrow, which raise no ResizeEnd. Deferred,
+    /// so the window is not resized in the middle of being moved.</summary>
+    protected override void OnLocationChanged(EventArgs e)
+    {
+        base.OnLocationChanged(e);
+        if (!_moving && !_fittedArea.IsEmpty && IsHandleCreated) BeginInvoke(RefitIfAreaChanged);
+    }
+
+    private void RefitIfAreaChanged()
+    {
+        if (!_moving && WindowState == FormWindowState.Normal && _workingArea().Size != _fittedArea)
+            FitTabsToLargestPage();
     }
 
     /// <summary>Fixed at the largest page, not re-measured per tab: the height then comes from the
@@ -277,7 +301,6 @@ public sealed class SettingsDialog : Form
         if (content.Height > wanted.Height - inset.Height)
             wanted.Width += SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi);
 
-        var before = Size;
         _tabs.Size = growOnly
             ? new Size(Math.Max(wanted.Width, _tabs.Width), wanted.Height)
             : wanted;
@@ -296,7 +319,10 @@ public sealed class SettingsDialog : Form
             if (headers > _tabs.Width) _tabs.Width = headers;
         }
 
-        if (Size != before) KeepOnScreen(area);
+        // Compared with the last fit, not with the size on entry: a shown error line has already
+        // grown the window by then. An unchanged window stays wherever the user dragged it.
+        if (Size != _fittedSize) KeepOnScreen(area);
+        _fittedSize = Size;
     }
 
     /// <summary>CenterScreen placed the window by the size it had before the fit, so a tall one can
@@ -335,6 +361,48 @@ public sealed class SettingsDialog : Form
             => activeControl is LinkLabel { TabStop: false }
                 ? AutoScrollPosition
                 : base.ScrollToControl(activeControl);
+    }
+
+    /// <summary>A wheel tick over a combo or spinner changes its value, so scrolling a page would edit
+    /// whatever passed under the pointer. While the control's page has a scrollbar, the tick goes to
+    /// the page instead; true when it did.</summary>
+    private static bool ScrolledPage(Control control, ref Message message)
+    {
+        if (message.Msg != WmMouseWheel) return false;
+
+        var parent = control.Parent;
+        while (parent is not (null or ScrollPage)) parent = parent.Parent;
+        if (parent is not ScrollPage { VerticalScroll.Visible: true } page) return false;
+
+        SendMessage(page.Handle, message.Msg, message.WParam, message.LParam);
+        message.Result = 0;
+        return true;
+    }
+
+    private const int WmMouseWheel = 0x020A;
+
+    [DllImport("user32.dll")]
+    private static extern nint SendMessage(nint window, int message, nint wParam, nint lParam);
+
+    private sealed class PageComboBox : ComboBox
+    {
+        protected override void WndProc(ref Message m)
+        {
+            // An open list is what the wheel is meant for. The message is tested first: DroppedDown
+            // itself sends one to this window, so asking on every message would recurse.
+            if (m.Msg == WmMouseWheel && !DroppedDown && ScrolledPage(this, ref m)) return;
+            base.WndProc(ref m);
+        }
+    }
+
+    /// <summary>The edit box and arrows inside pass their wheel messages up to this window, so this
+    /// one override covers them.</summary>
+    private sealed class PageSpinner : NumericUpDown
+    {
+        protected override void WndProc(ref Message m)
+        {
+            if (!ScrolledPage(this, ref m)) base.WndProc(ref m);
+        }
     }
 
     /// <summary>An empty page body, sized to its content. The pages differ only in what goes in.</summary>

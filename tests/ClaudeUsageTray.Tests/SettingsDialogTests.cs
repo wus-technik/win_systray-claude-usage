@@ -846,6 +846,166 @@ public class SettingsDialogTests : IDisposable
         }
     }
 
+    private const int WmMouseWheel = 0x020A;
+
+    /// <summary>One notch towards the user: next item in a combo, one down in a spinner.</summary>
+    private static void WheelDown(Control target)
+        => SendMessage(target.Handle, WmMouseWheel, unchecked((nint)(int)0xFF880000), 0);
+
+    /// <summary>A dialog with every page built and each wheel-sensitive control away from its ends.</summary>
+    private SettingsDialog WheelDialog(Rectangle area)
+    {
+        var dialog = new SettingsDialog(new Settings(), true, true, _ => true, TestUpdateOptions.Inert(),
+            desktopSource: false, new Dictionary<string, IReadOnlyList<string>>(),
+            CodexState.Available, () => area);
+        _open.Add(dialog);
+        dialog.StartPosition = FormStartPosition.Manual;
+        dialog.Location = new Point(-4000, -4000);
+        dialog.Show();
+        foreach (var (name, value) in new[] { ("red", 80), ("orange", 40), ("staleness", 30), ("desktopStaleness", 24) })
+            Spinner(dialog, name).Value = value;
+        return dialog;
+    }
+
+    private static string ValueOf(Control control) => control is ComboBox combo
+        ? combo.SelectedIndex.ToString()
+        : ((NumericUpDown)control).Value.ToString();
+
+    /// <summary>The control's own window, then its children: a spinner's edit box and arrows are what
+    /// the pointer is really over.</summary>
+    public static TheoryData<string, string, int> WheelTargets()
+    {
+        var data = new TheoryData<string, string, int>();
+        foreach (var (page, name) in new[] { ("status", "notifyLevel"), ("codex", "codexNotifyLevel") })
+            data.Add(page, name, -1);
+        foreach (var (page, name) in new[] { ("appearance", "orange"), ("appearance", "red"),
+                     ("general", "staleness"), ("general", "desktopStaleness") })
+            foreach (var child in new[] { -1, 0, 1 })
+                data.Add(page, name, child);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(WheelTargets))]
+    public void OnAScrollingPageTheWheelScrollsAndChangesNothing(string pageName, string name, int child)
+    {
+        var dialog = WheelDialog(new Rectangle(0, 0, 1280, 220));
+        var page = PageNamed(dialog, pageName);
+        Tabs(dialog).SelectedTab = page;
+        AssertScrollsVertically(page);
+        var control = Find<Control>(dialog, name)!;
+        var before = ValueOf(control);
+
+        WheelDown(child < 0 ? control : control.Controls[child]);
+
+        Assert.Equal(before, ValueOf(control));
+        Assert.True(page.AutoScrollPosition.Y < 0, $"{pageName} did not scroll: {page.AutoScrollPosition}");
+    }
+
+    [Theory]
+    [MemberData(nameof(WheelTargets))]
+    public void OnAPageWithoutAScrollbarTheWheelChangesTheValueAsBefore(string pageName, string name, int child)
+    {
+        var dialog = WheelDialog(new Rectangle(0, 0, 4000, 4000));
+        var page = PageNamed(dialog, pageName);
+        Tabs(dialog).SelectedTab = page;
+        var control = Find<Control>(dialog, name)!;
+        var before = ValueOf(control);
+
+        WheelDown(child < 0 ? control : control.Controls[child]);
+
+        Assert.NotEqual(before, ValueOf(control));
+    }
+
+    [Fact]
+    public void WithTheListOpenTheWheelStaysInTheList()
+    {
+        var dialog = WheelDialog(new Rectangle(0, 0, 1280, 220));
+        var page = PageNamed(dialog, "status");
+        Tabs(dialog).SelectedTab = page;
+        var combo = Combo(dialog, "notifyLevel");
+        page.ScrollControlIntoView(combo);
+        var scrolled = page.AutoScrollPosition;
+        combo.DroppedDown = true;
+
+        WheelDown(combo);
+
+        Assert.Equal(scrolled, page.AutoScrollPosition);
+        combo.DroppedDown = false;
+    }
+
+    /// <summary>A dialog positioned by the app, not by hand, on a screen the test can change.</summary>
+    private SettingsDialog OnScreen(Func<Rectangle> area, bool desktopSource = false)
+    {
+        var dialog = Dialog(new Settings(), save: _ => false, workingArea: area, desktopSource: desktopSource);
+        dialog.StartPosition = FormStartPosition.CenterScreen;
+        return dialog;
+    }
+
+    /// <summary>The error line grows the window before the refit looks at it.</summary>
+    [Fact]
+    public void AFailedSaveDoesNotLeaveTheWindowOverTheBottomEdge()
+    {
+        var area = new Rectangle(-6000, -6000, 1600, 4000);
+        var dialog = OnScreen(() => area);
+        area.Height = dialog.Height + 100; // room for the line, so nothing is capped
+        dialog.Location = new Point(area.Left + 10, area.Bottom - dialog.Height);
+
+        Button(dialog, "save").PerformClick();
+
+        Assert.True(area.Contains(dialog.Bounds), $"dialog at {dialog.Bounds}, screen {area}");
+    }
+
+    [Fact]
+    public void ARefitThatChangesNoSizeLeavesADraggedWindowWhereItIs()
+    {
+        var area = new Rectangle(-6000, -6000, 1600, 4000);
+        var dialog = OnScreen(() => area);
+        Button(dialog, "save").PerformClick(); // the error line is in place from here on
+        var dragged = new Point(area.Left - 100, area.Top + 10);
+        dialog.Location = dragged;
+
+        Button(dialog, "save").PerformClick();
+
+        Assert.Equal(dragged, dialog.Location);
+    }
+
+    private static void Raise(SettingsDialog dialog, string method)
+        => typeof(Form).GetMethod(method,
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .Invoke(dialog, [EventArgs.Empty]);
+
+    /// <summary>Win+Shift+Arrow moves the window without a size-move loop.</summary>
+    [Fact]
+    public void AMoveWithoutADragToAShorterScreenRefits()
+    {
+        var area = new Rectangle(-6000, -6000, 1600, 4000);
+        var dialog = OnScreen(() => area);
+
+        area = new Rectangle(-6000, -6000, 1600, 300);
+        dialog.Location = new Point(area.Left + 20, area.Top + 20);
+        Application.DoEvents();
+
+        Assert.True(area.Contains(dialog.Bounds), $"dialog at {dialog.Bounds}, screen {area}");
+    }
+
+    [Fact]
+    public void ADragIsNotInterruptedByARefit()
+    {
+        var area = new Rectangle(-6000, -6000, 1600, 4000);
+        var dialog = OnScreen(() => area);
+        var size = dialog.Size;
+
+        Raise(dialog, "OnResizeBegin");
+        area = new Rectangle(-6000, -6000, 1600, 300);
+        dialog.Location = new Point(area.Left + 20, area.Top + 20);
+        Application.DoEvents();
+        Assert.Equal(size, dialog.Size);
+
+        Raise(dialog, "OnResizeEnd");
+        Assert.True(dialog.Height <= area.Height, $"dialog is {dialog.Height} px, screen {area.Height}");
+    }
+
     /// <summary>The refits after opening (a found update, the anchor error, a failed save) each add
     /// something; none of it may push the window past the screen.</summary>
     [Fact]
