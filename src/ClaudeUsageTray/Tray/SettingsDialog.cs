@@ -97,20 +97,9 @@ public sealed class SettingsDialog : Form
         { Text = "Components (comma-separated, blank = all)", AutoSize = true };
     // Mouse shortcuts into the box above, not tab stops: a page list runs to a dozen names, and
     // walking every one of them with Tab would bury the controls between them.
-    private readonly LinkLabel _claudeComponentsHint = new()
-    {
-        Name = "claudeComponentsHint",
-        AutoSize = true,
-        MaximumSize = new Size(320, 0),
-        ForeColor = SystemColors.GrayText,
-    };
-    private readonly LinkLabel _openAiComponentsHint = new()
-    {
-        Name = "openAiComponentsHint",
-        AutoSize = true,
-        MaximumSize = new Size(320, 0),
-        ForeColor = SystemColors.GrayText,
-    };
+    // Containers: a long page list is split over several link labels (see ComponentHint).
+    private readonly TableLayoutPanel _claudeComponentsHint = HintPanel();
+    private readonly TableLayoutPanel _openAiComponentsHint = HintPanel();
     private readonly CheckBox _notifyUsage = new()
         { Name = "notifyUsage", Text = "Notify when a limit turns", AutoSize = true };
     private readonly ComboBox _notifyLevel = new()
@@ -162,8 +151,10 @@ public sealed class SettingsDialog : Form
         _updateState = updates.InitialState;
         _latestVersion = updates.LatestVersion;
         _releaseNotes = updates.InitialReleaseNotes;
-        FillHint(_claudeComponentsHint, _claudeComponents, componentNames, StatusSourceRegistry.Claude.Id);
-        FillHint(_openAiComponentsHint, _openAiComponents, componentNames, StatusSourceRegistry.OpenAi.Id);
+        FillHint(_claudeComponentsHint, "claudeComponentsHint", _claudeComponents,
+            componentNames, StatusSourceRegistry.Claude.Id);
+        FillHint(_openAiComponentsHint, "openAiComponentsHint", _openAiComponents,
+            componentNames, StatusSourceRegistry.OpenAi.Id);
 
         Text = AppInfo.Window("Settings");
         Icon = AppIcon.Value;
@@ -470,17 +461,39 @@ public sealed class SettingsDialog : Form
     /// <summary>The page's own component names, each one a link that adds it to the filter beside it.
     /// Still never a prefill: the box shows exactly what is stored until the user clicks a name, so
     /// "blank = all" stays literally true for anyone who clicks nothing.</summary>
-    private static void FillHint(LinkLabel hint, TextBox box,
+    private static void FillHint(TableLayoutPanel panel, string name, TextBox box,
         IReadOnlyDictionary<string, IReadOnlyList<string>> names, string sourceId)
     {
-        var caption = ComponentHint.For(names.TryGetValue(sourceId, out var list) ? list : null);
-        hint.Text = caption.Text;
-        // Setting Text gives the label one link over the whole caption; the names replace it.
-        hint.Links.Clear();
-        foreach (var link in caption.Links) hint.Links.Add(link.Start, link.Length, link.Name);
-        // After the links, not before: adding one turns TabStop back on.
-        hint.TabStop = false;
-        hint.LinkClicked += (_, e) => box.Text = ComponentFilter.Append(box.Text, (string)e.Link!.LinkData!);
+        var pieces = ComponentHint.For(names.TryGetValue(sourceId, out var list) ? list : null);
+        foreach (var piece in pieces)
+        {
+            var hint = new LinkLabel
+            {
+                Name = panel.Controls.Count == 0 ? name : name + panel.Controls.Count,
+                AutoSize = true,
+                MaximumSize = new Size(320, 0),
+                ForeColor = SystemColors.GrayText,
+                UseMnemonic = false, // an "&" in a page's component name is just text
+                Margin = Padding.Empty,
+                Text = piece.Text,
+            };
+            // Setting Text gives the label one link over the whole caption; the names replace it.
+            hint.Links.Clear();
+            foreach (var link in piece.Links) hint.Links.Add(link.Start, link.Length, link.Name);
+            // After the links, not before: adding one turns TabStop back on.
+            hint.TabStop = false;
+            hint.LinkClicked += (_, e) => box.Text = ComponentFilter.Append(box.Text, (string)e.Link!.LinkData!);
+            panel.Controls.Add(hint);
+        }
+    }
+
+    /// <summary>Holds one page's hint labels, flush against each other so they read as one list, and
+    /// enables or disables them together.</summary>
+    private static TableLayoutPanel HintPanel()
+    {
+        var panel = PagePanel();
+        panel.Margin = Padding.Empty;
+        return panel;
     }
 
     /// <summary>Labelled spinners with their units trailing. Every spinner passed in one call shares

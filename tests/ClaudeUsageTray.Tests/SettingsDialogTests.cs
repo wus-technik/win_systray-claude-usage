@@ -551,10 +551,7 @@ public class SettingsDialogTests : IDisposable
     private static void ClickLink(SettingsDialog dialog, string hintName, string component)
     {
         var hint = (LinkLabel)Hint(dialog, hintName);
-        var link = hint.Links.Cast<LinkLabel.Link>().Single(l => (string?)l.LinkData == component);
-        typeof(LinkLabel)
-            .GetMethod("OnLinkClicked", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-            .Invoke(hint, [new LinkLabelLinkClickedEventArgs(link)]);
+        Click(hint, hint.Links.Cast<LinkLabel.Link>().Single(l => (string?)l.LinkData == component));
     }
 
     private static readonly Dictionary<string, IReadOnlyList<string>> TwoPages = new()
@@ -673,6 +670,67 @@ public class SettingsDialogTests : IDisposable
         Assert.Equal("", ClaudeComponents(dialog).Text);
         Assert.Empty(dialog.Draft().StatusSources["claude"]!.Components!);
     }
+
+    /// <summary>GDI+ caps the measurable character ranges of one StringFormat at 32, and a LinkLabel
+    /// spends one per link: a page listing more components than that made the dialog throw.</summary>
+    [Fact]
+    public void APageWithThirtySixComponentsOpensAndEveryNameIsALink()
+    {
+        var names = Enumerable.Range(1, 36).Select(i => $"Component {i:00}").ToArray();
+        var dialog = Dialog(new Settings { StatusSources = Watching() },
+            componentNames: new Dictionary<string, IReadOnlyList<string>> { ["openai"] = names });
+        Tabs(dialog).SelectedTab = (TabPage)dialog.Controls.Find("status", searchAllChildren: true).Single();
+        dialog.PerformLayout();
+
+        var links = HintLabels(dialog, "openAiComponentsHint")
+            .SelectMany(label => label.Links.Cast<LinkLabel.Link>().Select(link => (label, link)))
+            .ToList();
+        Assert.Equal(names, links.Select(l => (string)l.link.LinkData!));
+
+        var (late, lateLink) = links[^1];
+        Click(late, lateLink);
+        Assert.Equal("Component 36", Find<TextBox>(dialog, "openAiComponents")!.Text);
+    }
+
+    /// <summary>Component names are the page's own text and have no length limit we control.</summary>
+    [Fact]
+    public void LongComponentNamesStayInsideThePage()
+    {
+        var names = Enumerable.Range(1, 36)
+            .Select(i => $"Component {i:00} " + string.Concat(Enumerable.Repeat("with a long name ", 6)).Trim())
+            .ToArray();
+        var dialog = Dialog(new Settings { StatusSources = Watching() },
+            componentNames: new Dictionary<string, IReadOnlyList<string>> { ["openai"] = names });
+        var status = (TabPage)dialog.Controls.Find("status", searchAllChildren: true).Single();
+        Tabs(dialog).SelectedTab = status;
+
+        var labels = HintLabels(dialog, "openAiComponentsHint").ToList();
+        Assert.All(labels, label => Assert.True(label.Width <= 320, $"{label.Name} is {label.Width} px wide"));
+        var needed = status.Controls[0].PreferredSize;
+        Assert.True(needed.Height + status.Padding.Vertical <= Tabs(dialog).DisplayRectangle.Height,
+            $"status needs {needed.Height} px, has {Tabs(dialog).DisplayRectangle.Height}");
+    }
+
+    /// <summary>"&amp;" is part of a name, not a mnemonic marker: read as one it disappears from the
+    /// caption and shifts every later link by a character.</summary>
+    [Fact]
+    public void AnAmpersandInAComponentNameIsShown()
+    {
+        var dialog = Dialog(new Settings { StatusSources = Watching() },
+            componentNames: new Dictionary<string, IReadOnlyList<string>> { ["openai"] = ["Files & Uploads"] });
+
+        Assert.All(HintLabels(dialog, "openAiComponentsHint"), label => Assert.False(label.UseMnemonic));
+    }
+
+    /// <summary>The hint's labels in reading order: the named one and whatever continues it.</summary>
+    private static IEnumerable<LinkLabel> HintLabels(SettingsDialog d, string name)
+        => Hint(d, name).Parent!.Controls.OfType<LinkLabel>()
+            .Where(label => label.Name.StartsWith(name, StringComparison.Ordinal));
+
+    private static void Click(LinkLabel label, LinkLabel.Link link)
+        => typeof(LinkLabel)
+            .GetMethod("OnLinkClicked", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .Invoke(label, [new LinkLabelLinkClickedEventArgs(link)]);
 
     [Fact]
     public void TheSettingsAreSplitAcrossFourTabs()
