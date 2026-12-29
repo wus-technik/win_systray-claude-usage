@@ -83,7 +83,7 @@ and the focus fallback have not run, and everything visible still needs a person
 | 4.6 | minor | `spikes/poc/src/main.rs` | A double-click on an icon opens and closes the popup. | From reading, not run | Deferred |
 | 4.7 | minor | `spikes/poc/src/toast.rs` | Toasts stay in Action Center after `Quit`; clicking a stale one may start the installed app. | Valid | Handled in the rehearsal: dismissed before direction 2 |
 | 4.8 | minor | findings, *Toolchain* | Two statements about the GNU build and its size were stale. | Valid | Fixed |
-| 4.9 | minor | findings, *Shell* | "Gets the foreground by sending a synthetic ALT key press" overstates it: winit checks neither result. The clamping row's last words are unexplained. | Valid | Open, for the next findings edit |
+| 4.9 | minor | findings, *Shell* | "Gets the foreground by sending a synthetic ALT key press" overstates it: winit checks neither result. The clamping row's last words are unexplained. | Valid | Fixed in the findings |
 
 Rejected: "keeping only five toasts loses clicks" as a high finding — it needs a sixth toast.
 
@@ -148,3 +148,21 @@ with the reviewer's wording and not reviewed again:
 | 5b.9 | minor | Step 9 did not cover a failing exit code with the right version and channel. | Valid |
 | 5b.10 | minor | The recovery row for `1.0.2` on `win` described restore and relaunch twice. | Valid |
 | 5b.11 | minor | No check for the case without an earlier settings file. | Valid |
+
+## Final review (`12120c7..f248e16`)
+
+- **Model and command:** `gpt-6.2-astra`, reasoning effort high, `codex exec --sandbox read-only`; each finding checked
+  against logs and source by the reviewing agent
+- **Verdict: needs fixes**, in the findings text only. The bootstrap and both update directions stand.
+
+| # | Severity | Finding | What was done |
+|---|---|---|---|
+| F.1 | important | "Checked right after the setting was saved" is wrong: saving starts no check, refresh did. | Removed |
+| F.2 | important | The crate ending the process on apply was not rehearsed; the spike ends itself. | Corrected |
+| F.3 | important (Codex: high) | "Passed" overstates the shell line, and some shortfalls were not named. | Now "not fully passed", with the list; the project owner decides on deferring |
+| F.4 | important (Codex: high) | The proposal for updates behind a proxy leaves out what an own `UpdateSource` has to cover. | Added |
+| F.5 | minor | Outdated "never run" statements, missing size numbers, memory comparison without its caveat, window handle, uninstall entry, failed wait for the old process. | Corrected |
+| F.6 | minor | `spike-build.yml` has no `permissions` block. | `contents: read` added |
+| F.7 | minor | Deferred 4.4 to 4.6 were not in the findings. 1.1 concerns only the GNU manifest workaround. | Added for plan 3; 1.1 goes to plan 2 |
+
+Rejected: "shell failed" (nothing showed Slint or `tray-icon` unable to do something).

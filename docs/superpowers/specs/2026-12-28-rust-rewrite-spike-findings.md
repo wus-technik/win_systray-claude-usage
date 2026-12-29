@@ -32,12 +32,13 @@ with `PerMonitorV2` and Common-Controls 6, which `CreateActCtx` accepts, and an 
 icon. Not yet checked by eye: the icon in Explorer.
 
 `tray-icon`, the Win32 part of `windows` and the Slint popup link and have run on GNU in the
-development runs under *Shell*. The WinRT toast code links but has never run.
+development runs under *Shell*. The WinRT toast ran in the installed build.
 
 ### MSVC result: builds, tests pass
 
 `spike-build.yml` ran on `windows-latest` for commit `ea45ff2` (run 52371601967): release build and
-`cargo test --locked` succeeded, 11 tests passed. The artifact has not been started. Its SHA-256 is
+`cargo test --locked` succeeded, 11 tests passed. The artifact was only started
+uninstalled, for the memory measurement under *Installed build*. Its SHA-256 is
 `5AD5A7DB805FD8B48A585C0412B727A5F200121702BFA37D0A44267EF4F94D26`; both manifest strings are in it.
 
 **It imports `VCRUNTIME140.dll`,** which is not part of Windows, so it would not start on a machine
@@ -71,14 +72,15 @@ the C runtime statically (`-C target-feature=+crt-static`) or ship the runtime; 
 
 Read from the source of `velopack` 1.2.0 (`velopack-1.2.0/src/...`). Nothing was run, neither inside
 nor outside an install. "Inferred" marks statements about runtime behaviour that the source does not
-settle on its own.
+settle on its own. What the rehearsal later showed is under *Update rehearsal*.
 
 ### Cargo features
 
 `default = []`. Everything in the table is available without a feature: `velopack::{VelopackApp,
 UpdateManager, UpdateOptions, UpdateCheck, UpdateInfo, VelopackAsset, Error}`, `velopack::sources`
 and `velopack::locator`. `public-utils` only makes internal modules public and `file-logging` adds
-the crate's own logger setup; neither is needed. The crate reports through the `log` facade, so
+the crate's own logger setup; neither is needed for the calls below (an own `UpdateSource` seems to need
+`public-utils`, see *Verdict*). The crate reports through the `log` facade, so
 without a logger in the app its messages, including a failed auto-apply, go nowhere.
 
 ### 1.x calls and their Rust items
@@ -211,7 +213,9 @@ and uninstall entry correct, and a second start exits with code 0 and leaves one
 newer was staged within 2 minutes. The install ended on `1.0.2` on `win-beta` with the original settings
 file, byte for byte.
 
-- The .NET build checked and downloaded right after the setting was saved, before anyone pressed refresh.
+- In both directions `Update.exe` logged that it could not wait for the old process ("access denied") and
+  continued. Earlier 1.x updates show the same. 2.0 must have saved its state before it starts the
+  updater.
 - The Rust crate logs the downgrade as `Found older remote release available and downgrade is enabled`
   and deletes the other cached package once the new one is staged.
 
@@ -224,7 +228,8 @@ crate was swapped or upgraded.
 ### What the shell needed
 
 - **Slint's `unstable-winit-030` feature.** Focus loss, the native window handle and the
-  skip-taskbar attribute are only reachable through it. Slint documents that module as removable in a
+  skip-taskbar attribute come from it here (the window handle is also available through Slint's
+  `raw-window-handle-06` feature; other routes for the rest were not looked for). Slint documents that module as removable in a
   minor release, so 2.0 has to pin Slint's minor version or accept that risk.
 - **Win32 next to Slint** for the cursor position, the monitor's work area and DPI, placing the
   window and taking the foreground.
@@ -243,7 +248,7 @@ crate was swapped or upgraded.
 - **Icons are app code.** `tray-icon` takes RGBA; `tiny-skia` and `ab_glyph` produce it. The three
   glyphs were inspected as enlarged PNGs at 16, 20, 24 and 32 px and are legible.
 - **Toast** uses `ToastNotificationManager` directly. The code keeps the toast object alive and posts
-  the click, which WinRT delivers on another thread, to the event loop. The toast was never run.
+  the click, which WinRT delivers on another thread, to the event loop. It ran only in the installed build.
 
 ### Development run
 
@@ -299,7 +304,7 @@ owner; "log" means read from the spike's log. The log has no warning or error of
 | 30 s counter without an open window | **pass** (owner, log) |
 | Popup above the cursor, scrolls, closes on a click elsewhere | **pass** (owner); nine popups, each closed by losing the focus; `SetForegroundWindow` was accepted in the entries read |
 | Popup at 100 % and 150 % | **pass**: 320x1036 and 480x1015, both exactly as requested (log), correct to the eye (owner) |
-| Glyphs `5`, `7`, `—` at the real tray size | **pass** at 100 % (owner, log). At 150 % the owner reported no problem, but the log shows no cycling there. No screenshot was taken |
+| Glyphs `5`, `7`, `—` at the real tray size | **pass** at 100 % (owner, log). At 150 % they were not checked: the icons stay at the 16 px read at startup. No screenshot was taken |
 | Toast banner and its click | **pass**: the popup opened (log) |
 | Toast clicked in Action Center after the banner is gone | **not confirmed**: the log has no such click |
 | Second start | **pass**: exit code 0, one process left |
@@ -327,7 +332,7 @@ owner; "log" means read from the spike's log. The log has no warning or error of
 | Behaviour on logoff and shutdown (a posted `WM_QUIT` did not end the idle app) | plan 3 |
 | A beta opt-out persisted in settings by the Rust app | plan 3 |
 | The same-version move between channels, started by the app. `Update.exe` accepts it, shown by hand | plan 3 |
-| Rust's own startup registration and uninstall hook; the `Run` value and uninstall entry seen were inherited from the .NET install | plan 3 |
+| Rust's own startup registration and uninstall hook; the `Run` value was inherited from the .NET install, the uninstall entry is written by `Update.exe` | plan 3 |
 | Stable `win` to a Rust build on `win` | plan 5, first stable promotion rehearsal |
 | Discovery and pre-release filtering on the real GitHub source | plan 5, first beta |
 | Delta packages | plan 5 |
@@ -343,10 +348,21 @@ owner; "log" means read from the spike's log. The log has no warning or error of
 | Bootstrap | **passed** |
 | Update path .NET to Rust | **passed** |
 | Update path Rust to .NET | **passed** |
-| Shell on Slint | **passed** for everything performed. Open: placement across monitors with different scaling, and the toast click in Action Center |
+| Shell on Slint | **not fully passed**: nothing failed, but checks are outstanding (below) |
 
-Technically nothing found here rules the rewrite out. Whether it is worth doing is the project owner's decision:
-the download and the install get clearly smaller, while the memory advantage seen in use was small.
+Outstanding shell checks, for the project owner to defer to plan 3 or to ask for before plan 2:
+
+- the popup across two monitors with different scaling;
+- a toast clicked in Action Center after its banner is gone (attempted, not confirmed);
+- the name shown on the toast (the log has only the application ID);
+- tray icons drawn at the 150 % size: the spike reads the icon size once at startup, so they stayed 16 px;
+- ten popups in a row (nine were opened, seven of them by icon clicks at 100 %);
+- 10 idle minutes of CPU time, and the screenshot of the tray area.
+
+Technically nothing found here rules the rewrite out. Whether it is worth doing is the project owner's
+decision. Size, GNU spike against the full .NET app: full package 19.2 against 60.6 MB, unpacked 51.5
+against 155.4 MB. The memory advantage seen in use was small, but that is not a like-for-like comparison:
+toolchain, features and usage before the measurement differ.
 
 ### Crate versions to pin
 
@@ -356,8 +372,9 @@ and Slint held to its minor version because of `unstable-winit-030`.
 ### API names for plans 2 to 5
 
 The table under *1.x calls and their Rust items* and the rules under *Behaviour the next task has to
-respect*. The rehearsal confirmed the parts it used: `ExplicitChannel`, `AllowVersionDowngrade`, check, download and
-apply in one session, and the process ending itself on apply.
+respect*. The rehearsal confirmed the parts it used: `ExplicitChannel`, `AllowVersionDowngrade`, and check, download
+and apply in one session with `wait_exit_then_apply_updates`, after which the app ends itself.
+`apply_updates_and_restart`, which ends the process inside the crate, was only read, never run.
 
 ### Limitations for the project owner to decide
 
@@ -365,14 +382,20 @@ Each needs a decision or a fix before 2.0 ships. The first conflicts with the de
 
 1. **Updates behind a company proxy or TLS inspection.** The crate's GitHub source ignores the
    Windows certificate store and the system proxy and has no timeouts. The design requires all three.
-   Proposed: an own `UpdateSource` on the tray's HTTP client.
+   Proposed: an own `UpdateSource`. The trait is public, and the manager still verifies the checksum.
+   The source then has to cover the proxy bypass list, Velopack's own timeouts, release discovery,
+   pre-release filtering and the ten-release window. Its `get_release_feed` takes a `bundle::Manifest`,
+   which seems to need the crate's `public-utils` feature (read from source, not compiled). To be
+   shown by a compile check first, then by the design's three network conditions on an installed build.
 2. **Slint's focus and window handle access is marked unstable.** Proposed: accept it, with the version
-   pinned.
+   pinned as `~1.19.1` or `=1.19.1`; a plain `1.19.1` allows 1.20.
 3. **The MSVC exe needs `VCRUNTIME140.dll`.** Proposed: link the C runtime statically and check the
-   imports in CI.
+   imports in CI, then start the exe on a clean Windows.
 
 To be handled in the plans, without a decision: a menu on every tray icon; `supportedOS`, `longPathAware`
-and `asInvoker` in the manifest; ending cleanly on logoff.
+and `asInvoker` in the manifest; ending cleanly on logoff; icon size after a scaling change; a click on the
+icon right after the popup lost the focus for another reason, and a double-click, which opens and closes the popup;
+the popup covering the cursor when it opens away from the taskbar.
 
 ### README versus code
 
