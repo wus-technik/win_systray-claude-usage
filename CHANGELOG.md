@@ -10,6 +10,8 @@ written for the person deciding whether to install it — not for the person who
 
 ## [Unreleased]
 
+## [1.0.2-beta.1] - 2026-12-29
+
 ### Fixed
 
 - **Settings** opens again when a status page lists more than 31 components, as OpenAI's now does.
