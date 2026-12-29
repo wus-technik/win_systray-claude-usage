@@ -137,3 +137,14 @@ more components. It was rebuilt from `v1.0.2-beta.1`, and official `1.0.2` becam
 | 5b.4 | minor | plan, Step 7 | Single instance was not checked after direction 2, although the spec asks for it. | Valid | Added |
 | 5b.5 | minor | design spec, *Order of work* 1 | "Cannot step down a version" contradicts the recovery procedure. | Valid | Removed |
 | 5b.6 | minor | plan, Step 1 | No check that `1.0.2` is still the newest release. | Valid | Added |
+
+**Re-review (`8cb57c3..cd6cae0`): needs fixes.** 5b.1 to 5b.6 addressed. New points, all fixed in the plan
+with the reviewer's wording and not reviewed again:
+
+| # | Severity | Finding | Verified |
+|---|---|---|---|
+| 5b.7 | important | The shared apply instructions relaunch the app, in Step 9 before the settings are restored; with beta releases off on a `win-beta` install it would stage the stable package. Now Step 9 has one relaunch, after the restore. | Valid |
+| 5b.8 | minor (Codex: important) | Ticking the beta setting was asked for while the app is stopped. | Valid |
+| 5b.9 | minor | Step 9 did not cover a failing exit code with the right version and channel. | Valid |
+| 5b.10 | minor | The recovery row for `1.0.2` on `win` described restore and relaunch twice. | Valid |
+| 5b.11 | minor | No check for the case without an earlier settings file. | Valid |

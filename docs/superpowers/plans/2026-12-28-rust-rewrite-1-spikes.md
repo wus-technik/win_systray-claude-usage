@@ -502,7 +502,7 @@ Select-String '<version>|<channel>' "$env:LOCALAPPDATA\WusTechnik.ClaudeUsageTra
 Go on only when the exit code is 0 and version and channel are the expected ones; anything else is a
 refused apply. If the tool call times out, wait until `Update.exe` has exited before doing anything
 else. Then clear newer packages, restore the settings where the step says so, and relaunch
-detached. An apply of a lower version works: the updater checks neither version nor channel.
+detached, except in Step 9, where the relaunch under **Last** is the only one. An apply of a lower version works: the updater checks neither version nor channel.
 
 **Uninstall and reinstall** is the last resort and always needs the project owner's yes. The uninstaller
 deletes the install directory a few seconds after it returns: wait until the directory is gone before
@@ -520,7 +520,7 @@ install directory. The log contains profile paths: quote only masked lines in th
 | untouched (the apply in Step 3 was refused) | nothing to apply. The install stays at the version recorded in `state-before.txt`; from `1.0.2-beta.1` the app's own updater then offers `1.0.2`, which leads to the agreed end state |
 | the .NET rehearsal build | a manual apply of the official `1.0.2` package for the agreed end state's channel; if that is refused, uninstall and reinstall from that channel's official `Setup.exe` in the recovery kit, **after asking the project owner** |
 | the Rust spike | set `"useBetaReleases": false` as in Step 7, relaunch detached, and in the spike choose `Ring: stable`, `Check and stage`, `Restart to update` to return to official `1.0.2`, then continue with the next row; if that does not work, a manual apply of the official package for the agreed end state; if that is refused, uninstall and reinstall as in the row above, **after asking the project owner** |
-| official `1.0.2` on `win` | the restore in Step 9, including its fallback when the apply is refused |
+| official `1.0.2` on `win` | the restore in Step 9, including its fallback when the apply is refused; the steps under **Last** there are this table's ending, done once |
 | official `1.0.2` on `win-beta` | nothing to apply if that is the agreed end state; otherwise a manual apply of the official `1.0.2` `win` package |
 | not starting at all | the relevant masked lines of `Update.exe`'s log go into the findings; uninstall and reinstall as above, **after asking the project owner** |
 
@@ -632,14 +632,16 @@ newer than the installed version.
        which ends in the agreed state; check version and channel afterwards;
     2. stay on `1.0.2` on `win` and record the restore as incomplete. With the recorded setting `true`
        the app moves to `win-beta` with the next higher release; with it absent or `null` it follows
-       the installed channel, so ask whether to tick *Use beta releases*.
+       the installed channel. After the final relaunch the owner may tick *Use beta releases*, which
+       changes the restored settings.
 
-    If the install no longer reads `1.0.2`, or does not start, go to the recovery table.
+    If they say `1.0.2` on `win-beta` despite the exit code, record the code and go on to **Last**. If
+    the install no longer reads `1.0.2`, go to the recovery table.
     Until they have answered, the app stays stopped; the steps under **Last** follow either choice.
 
   **Last**, after anything that can write the file: copy `backup\settings.json` over
   `%APPDATA%\ClaudeUsageTray\settings.json` (or delete the file if none existed before) and confirm
-  with `Get-FileHash` that it equals the backup. Clear newer packages (see the recovery table), then
+  with `Get-FileHash` that it equals the backup (or that the file is absent). Clear newer packages (see the recovery table), then
   relaunch detached. Compare with `state-before.txt`
   and tell the project owner the exact end state: version, channel, settings identical or not.
 
