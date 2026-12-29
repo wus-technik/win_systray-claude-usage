@@ -22,4 +22,4 @@
 
 | # | Severity | Finding | Status |
 |---|---|---|---|
-| 8 | Low | `OnAScrollingPageTheWheelScrollsAndChangesNothing` checks that the page is scrolled, not that the wheel moved it | Open |
+| 8 | Low | `OnAScrollingPageTheWheelScrollsAndChangesNothing` checks that the page is scrolled, not that the wheel moved it | Fixed: the test starts from the top |

@@ -895,6 +895,9 @@ public class SettingsDialogTests : IDisposable
         AssertScrollsVertically(page);
         var control = Find<Control>(dialog, name)!;
         var before = ValueOf(control);
+        // From the top: focus may have scrolled the page already, which must not count as the wheel.
+        page.AutoScrollPosition = Point.Empty;
+        Assert.Equal(0, page.AutoScrollPosition.Y);
 
         WheelDown(child < 0 ? control : control.Controls[child]);
 
