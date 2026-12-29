@@ -10,9 +10,9 @@
 
 | # | Severity | Where | Finding | Verdict | Status |
 |---|---|---|---|---|---|
-| 1 | Medium (Codex: high) | `src/ClaudeUsageTray/Tray/SettingsDialog.cs:239-253` | The tallest page sets the dialog height, with no screen cap and no scrolling. With 36 names, Save is probably off-screen at 1366x768 and 125 %; 1080p at 150 % fits narrowly. The sizing code is older than this commit, but long lists crashed before they could reach it. | Confirmed | Open: cap to the working area and let the page scroll |
+| 1 | Medium (Codex: high) | `src/ClaudeUsageTray/Tray/SettingsDialog.cs:239-253` | The tallest page sets the dialog height, with no screen cap and no scrolling. With 36 names, Save is probably off-screen at 1366x768 and 125 %; 1080p at 150 % fits narrowly. The sizing code is older than this commit, but long lists crashed before they could reach it. | Confirmed | Fixed: the window is capped to the working area and a page that does not fit scrolls |
 | 2 | Low (Codex: medium) | `src/ClaudeUsageTray/Core/ComponentHint.cs:37` | `LinkLabel` counts text elements, the code counts UTF-16 units. A name with an emoji or combining character shifts the click targets after it. Older than this commit. | Confirmed | Open |
-| 3 | Low | `tests/ClaudeUsageTray.Tests/SettingsDialogTests.cs`, `LongComponentNamesStayInsideThePage` | The test cannot detect a dialog taller than the screen. | Confirmed | Open, belongs with finding 1 |
+| 3 | Low | `tests/ClaudeUsageTray.Tests/SettingsDialogTests.cs`, `LongComponentNamesStayInsideThePage` | The test cannot detect a dialog taller than the screen. | Confirmed | Fixed: the test now opens on a small working area and checks the dialog height |
 
 ## Confirmed without findings
 

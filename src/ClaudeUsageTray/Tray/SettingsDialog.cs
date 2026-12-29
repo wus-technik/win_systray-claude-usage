@@ -31,6 +31,7 @@ public sealed class SettingsDialog : Form
     private bool _openAiWatchEdited;
     private readonly bool _canRunAtStartup;
     private readonly Func<Settings, bool> _save;
+    private readonly Func<Rectangle> _workingArea;
 
     private readonly RadioButton _modeFive = new() { Name = "modeFive", Text = "5-hour window only", AutoSize = true };
     private readonly RadioButton _modeSeven = new() { Name = "modeSeven", Text = "7-day window only", AutoSize = true };
@@ -117,6 +118,8 @@ public sealed class SettingsDialog : Form
     private string? _releaseNotes;
     private string? _latestVersion;
     private bool _suspendSync;
+    /// <summary>The size of the area the last fit was made for.</summary>
+    private Size _fittedArea;
 
     /// <param name="settings">The live settings. Cloned immediately; never mutated by this form.</param>
     /// <param name="canRunAtStartup">False outside the installed app, where there is no launcher to register.</param>
@@ -137,11 +140,14 @@ public sealed class SettingsDialog : Form
     /// user has opened this dialog to turn a page back on and narrow it. A missing or empty entry
     /// reads "not fetched yet".</param>
     /// <param name="codexState">Availability at open time; the Codex page follows the data.</param>
+    /// <param name="workingArea">The area the window must stay within; defaults to the working area
+    /// of the screen it is on. For tests.</param>
     public SettingsDialog(Settings settings, bool canRunAtStartup, bool runAtStartup,
         Func<Settings, bool> save, UpdateOptions updates, bool desktopSource,
         IReadOnlyDictionary<string, IReadOnlyList<string>> componentNames,
-        CodexState codexState = CodexState.Unknown)
+        CodexState codexState = CodexState.Unknown, Func<Rectangle>? workingArea = null)
     {
+        _workingArea = workingArea ?? (() => Screen.FromHandle(Handle).WorkingArea);
         _draft = Clone(settings);
         _codexState = codexState;
         _canRunAtStartup = canRunAtStartup;
@@ -229,8 +235,18 @@ public sealed class SettingsDialog : Form
         if (IsHandleCreated) BeginInvoke(() => FitTabsToLargestPage());
     }
 
+    /// <summary>A move to another screen of the same DPI raises no DPI change, so the end of a move
+    /// is where a different working area shows up.</summary>
+    protected override void OnResizeEnd(EventArgs e)
+    {
+        base.OnResizeEnd(e);
+        if (_workingArea().Size != _fittedArea) FitTabsToLargestPage();
+    }
+
     /// <summary>Fixed at the largest page, not re-measured per tab: the height then comes from the
     /// tallest group rather than the sum of all of them, and switching tabs never resizes the window.
+    /// Capped so that the window stays within its screen; a page that then does not fit scrolls, and
+    /// the buttons below the tabs stay where they are.
     ///
     /// <paramref name="growOnly"/> for the re-fits that follow content appearing after the window is
     /// already on screen (a found update, the anchor error): the page must not clip, but a dialog
@@ -247,9 +263,23 @@ public sealed class SettingsDialog : Form
                 Math.Max(content.Height, needed.Height + page.Padding.Vertical));
         }
 
-        var wanted = content + (_tabs.Size - _tabs.DisplayRectangle.Size);
+        var inset = _tabs.Size - _tabs.DisplayRectangle.Size;
+        var wanted = content + inset;
+        if (growOnly) wanted.Height = Math.Max(wanted.Height, _tabs.Height);
+
+        // Everything that is not the tabs: window frame, padding, error line and button row.
+        var area = _workingArea();
+        _fittedArea = area.Size;
+        var chrome = Height - ClientSize.Height + Padding.Vertical
+            + _tabs.Parent!.PreferredSize.Height - _tabs.Height;
+        wanted.Height = DialogFit.Height(wanted.Height, chrome, area.Height);
+        // A scrolling page gives up this much of its width, which would otherwise cover content.
+        if (content.Height > wanted.Height - inset.Height)
+            wanted.Width += SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi);
+
+        var before = Size;
         _tabs.Size = growOnly
-            ? new Size(Math.Max(wanted.Width, _tabs.Width), Math.Max(wanted.Height, _tabs.Height))
+            ? new Size(Math.Max(wanted.Width, _tabs.Width), wanted.Height)
             : wanted;
 
         // Multiline is off: a control narrower than its own headers grows scroll arrows instead of
@@ -259,24 +289,52 @@ public sealed class SettingsDialog : Form
         // If it still has no handle the guard is skipped rather than guessed at: the width then stands
         // as measured, and a control narrower than its headers would show scroll arrows.
         _tabs.CreateControl();
-        if (!_tabs.IsHandleCreated) return;
+        if (_tabs.IsHandleCreated)
+        {
+            int headers = 0;
+            for (int index = 0; index < _tabs.TabPages.Count; index++) headers += _tabs.GetTabRect(index).Width;
+            if (headers > _tabs.Width) _tabs.Width = headers;
+        }
 
-        int headers = 0;
-        for (int index = 0; index < _tabs.TabPages.Count; index++) headers += _tabs.GetTabRect(index).Width;
-        if (headers > _tabs.Width) _tabs.Width = headers;
+        if (Size != before) KeepOnScreen(area);
+    }
+
+    /// <summary>CenterScreen placed the window by the size it had before the fit, so a tall one can
+    /// hang over an edge. A position set by hand is left alone.</summary>
+    private void KeepOnScreen(Rectangle area)
+    {
+        if (StartPosition == FormStartPosition.Manual) return;
+        Location = new Point(
+            DialogFit.Position(Left, Width, area.Left, area.Width),
+            DialogFit.Position(Top, Height, area.Top, area.Height));
     }
 
     private static TabPage Page(string name, string text, Control content)
     {
-        content.Dock = DockStyle.Fill;
-        var page = new TabPage(text)
+        // Top, not Fill: a filled child never exceeds its page, so there would be nothing to scroll.
+        content.Dock = DockStyle.Top;
+        var page = new ScrollPage
         {
+            Text = text,
             Name = name,
             Padding = new Padding(8),
+            AutoScroll = true,
             UseVisualStyleBackColor = true,
         };
         page.Controls.Add(content);
         return page;
+    }
+
+    /// <summary>A tab page that stays put when a hint label takes focus. A LinkLabel does so on mouse
+    /// down, and scrolling to show it would move the link away before the button comes up. The hint
+    /// labels are the ones outside the Tab walk, so whatever the keyboard reaches still scrolls into
+    /// view.</summary>
+    private sealed class ScrollPage : TabPage
+    {
+        protected override Point ScrollToControl(Control activeControl)
+            => activeControl is LinkLabel { TabStop: false }
+                ? AutoScrollPosition
+                : base.ScrollToControl(activeControl);
     }
 
     /// <summary>An empty page body, sized to its content. The pages differ only in what goes in.</summary>
@@ -848,6 +906,8 @@ public sealed class SettingsDialog : Form
         // Same wording as the tray menu's own failure line, so the two never disagree.
         _error.Text = "Settings could not be saved.";
         _error.Visible = true;
+        // The line needs room of its own, which a capped window has to take from the tabs.
+        if (IsHandleCreated) FitTabsToLargestPage(growOnly: true);
         return false;
     }
 

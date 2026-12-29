@@ -15,6 +15,8 @@ written for the person deciding whether to install it — not for the person who
 - **Settings** opens again when a status page lists more than 31 components, as OpenAI's now does.
   Before, it failed with "Overflow error". All names are still listed and clickable.
 - A component name containing `&` is shown in full under its filter box.
+- **Settings** stays within the screen. A page too tall for it now scrolls, with **Save** and
+  **Cancel** still in view; before, a long component list could push them below the screen edge.
 
 ## [1.0.1-beta.1] - 2026-12-28
 
