@@ -32,10 +32,10 @@ the review in `docs/superpowers/reviews/2026-12-28-rust-rewrite-1-spikes-plan.md
   throwaway builds read updates from there and from nowhere else: if the directory is missing, their
   update check fails. They never fall back to GitHub. There is no environment variable.
 - Local package versions: the .NET rehearsal build is `<next patch after the installed
-  version>-alpha.1` (`1.0.3-alpha.1` while the installed version is `1.0.2-beta.1` or a
-  `1.0.2-alpha.N`); the Rust builds are `2.0.0-alpha.N`. Never a `-local.N` suffix.
+  version>-alpha.1` (`1.0.3-alpha.1` while the installed version is `1.0.2-beta.1` or
+  `1.0.2`); the Rust builds are `2.0.0-alpha.N`. Never a `-local.N` suffix.
 - The Rust spike contains no usage or status code and makes no network request. The .NET rehearsal
-  build is the 1.0.2-beta.1 app apart from its feed, so it polls the usage and status endpoints on the
+  build is the 1.0.2-beta.1 app (the same program code as 1.0.2) apart from its feed, so it polls the usage and status endpoints on the
   app's own schedulers exactly as the installed tray does; nothing in this plan adds calls to them.
 - Never read, print or copy `~/.claude/.credentials.json` or Codex's `auth.json`.
 - A process started by `Update.exe apply` *from a tool shell* is killed when that shell ends. After
@@ -68,7 +68,7 @@ the review in `docs/superpowers/reviews/2026-12-28-rust-rewrite-1-spikes-plan.md
    staged beforehand; the packaged Rust exe is the one built from the committed code (hash
    recorded); a bootstrap failure is recorded separately from the two directions.
 4. **The live update feed interferes.** Expected: neither throwaway build can reach GitHub for
-   updates, and the official 1.0.0 that returns in direction 2 starts with a setting that offers it
+   updates, and the official 1.0.2 that returns in direction 2 starts with a setting that offers it
    nothing.
 5. **The spike runs beside or instead of the real tray by accident.** Expected: the packaged spike
    uses the real mutex name; only the explicit development switch uses another, and Task 3 tests
@@ -372,18 +372,22 @@ Nothing in this task touches the installed app.
   pushed): one change in `src/ClaudeUsageTray/UpdateCheck.cs`
 - Create (untracked, each directory created fresh — delete it first if it exists):
   `artifacts/rehearsal/dotnet-pkg-2/`, `artifacts/rehearsal/rust-publish/`,
-  `artifacts/rehearsal/rust-pkg/`, `artifacts/rehearsal/official/`,
-  `artifacts/rehearsal/feed-staging-2/`
+  `artifacts/rehearsal/rust-pkg/`, `artifacts/rehearsal/official-1.0.2/`,
+  `artifacts/rehearsal/feed-staging-3/`
 
 **Interfaces:**
 - Consumes: the Rust release binary and its hash from Task 4 Step 11.
 - Produces:
   - `artifacts/rehearsal/dotnet-pkg-2/WusTechnik.ClaudeUsageTray-<rehearsal version>-full.nupkg`,
     channel `win`
-  - `artifacts/rehearsal/feed-staging-2/` containing exactly four files: the official `1.0.0` `win`
+  - `artifacts/rehearsal/feed-staging-3/` containing exactly four files: the official `1.0.2` `win`
     full package with a `releases.win.json` that lists only it, and the `2.0.0-alpha.1` `win-beta`
     full package with a `releases.win-beta.json` that lists only it
-  - `artifacts/rehearsal/official/`: the recovery kit (Step 6)
+  - `artifacts/rehearsal/official-1.0.2/`: the recovery kit (Step 6)
+
+**Stable baseline: official `1.0.2`,** the version the second direction returns to and every end
+state uses. Not `1.0.0`: its Settings fails to open when a status page lists 32 or more components.
+`UpdateCheck.cs`, `Core/UpdateRing.cs` and `Program.cs` are the same in both.
 
 - [ ] **Step 1: Read the installed version** (read-only):
   `Select-String '<version>|<channel>' "$env:LOCALAPPDATA\WusTechnik.ClaudeUsageTray\current\sq.version"`.
@@ -436,23 +440,20 @@ Nothing in this task touches the installed app.
   its SHA-256 with the hash from Task 4 Step 11. Expected: identical. A mismatch means a stale
   binary was packed: rebuild and repack.
 
-- [ ] **Step 6: Download the recovery kit** into `artifacts/rehearsal/official/`:
-  - from release `v1.0.0`: `WusTechnik.ClaudeUsageTray-1.0.0-full.nupkg`, `releases.win.json`,
-    `WusTechnik.ClaudeUsageTray-win-Setup.exe`, `WusTechnik.ClaudeUsageTray-win-beta-Setup.exe`;
-  - from the newest release that carries a `win-beta` full package newer than `1.0.0` (today
-    `v1.0.2-beta.1`): that `…-win-beta-full.nupkg`;
-  - if the installed version from Step 1 is newer than `1.0.0`, also the full package of exactly
-    that version on the installed channel, when it is not already one of the above. A local build
-    such as `1.0.2-alpha.3` has no release: its package stays where it was built (see the recovery
-    table).
+- [ ] **Step 6: Download the recovery kit** into `artifacts/rehearsal/official-1.0.2/`, all from
+  release `v1.0.2`: `WusTechnik.ClaudeUsageTray-1.0.2-full.nupkg`,
+  `WusTechnik.ClaudeUsageTray-1.0.2-win-beta-full.nupkg`,
+  `WusTechnik.ClaudeUsageTray-win-Setup.exe`, `WusTechnik.ClaudeUsageTray-win-beta-Setup.exe`,
+  `releases.win.json` and `releases.win-beta.json`.
 
-  Use `gh release download <tag> --dir … -p <pattern>`. List the directory with sizes.
+  Use `gh release download <tag> --dir … -p <pattern>`. Compare each file's SHA-256 with GitHub's
+  digest and list the directory with sizes.
 
-- [ ] **Step 7: Assemble and validate the feed.** Copy into `feed-staging-2` only: the official
-  `1.0.0` full nupkg; the Rust `2.0.0-alpha.1` `win-beta` full nupkg; `releases.win-beta.json` from
+- [ ] **Step 7: Assemble and validate the feed.** Copy into `feed-staging-3` only: the official
+  `1.0.2` `win` full nupkg; the Rust `2.0.0-alpha.1` `win-beta` full nupkg; `releases.win-beta.json` from
   `rust-pkg`; and a `releases.win.json` derived from the official one by keeping only the asset
-  entry whose file name is the `1.0.0` full nupkg, fields unchanged. Then, for both index files,
-  check every listed asset: the file exists in `feed-staging-2`, and its size and hash equal the
+  entry whose file name is the `1.0.2` full nupkg, fields unchanged. Then, for both index files,
+  check every listed asset: the file exists in `feed-staging-3`, and its size and hash equal the
   index's values.
   Expected: each index lists exactly one asset and both checks pass. Record in the findings that
   the official index was reduced to one entry, and what it listed originally.
@@ -506,10 +507,10 @@ detached. An apply of a lower version works: the updater checks neither version 
 **Uninstall and reinstall** is the last resort and always needs the project owner's yes. The uninstaller
 deletes the install directory a few seconds after it returns: wait until the directory is gone before
 running `Setup.exe`. Set `"useBetaReleases": false` as in Step 7, then run `Setup.exe --silent` (it does
-not start the app) with `Start-Process -Wait -PassThru`, and go on only with exit code 0 and `1.0.0` in
+not start the app) with `Start-Process -Wait -PassThru`, and go on only with exit code 0 and `1.0.2` in
 `current\sq.version`. If the uninstaller fails because the install is damaged, stop
-and put the options to the project owner. The install is then at `1.0.0`; continue with Step 9 if the
-agreed end state is a newer version.
+and put the options to the project owner. Use the `Setup.exe` of the agreed end state's channel: the
+install is then at `1.0.2` on that channel and nothing more has to be applied.
 
 `Update.exe` logs to `%LOCALAPPDATA%\velopack\velopack_WusTechnik.ClaudeUsageTray.log`, not to the
 install directory. The log contains profile paths: quote only masked lines in the findings.
@@ -517,11 +518,10 @@ install directory. The log contains profile paths: quote only masked lines in th
 | The install is now | Action |
 |---|---|
 | untouched (the apply in Step 3 was refused) | nothing else |
-| the .NET rehearsal build | a manual apply of the official package for the agreed end state (the `1.0.0` package if that is `1.0.0` on `win`); if that is refused, uninstall and reinstall from the recorded channel's official `Setup.exe` in the recovery kit, **after asking the project owner** |
-| the Rust spike | set `"useBetaReleases": false` as in Step 7, relaunch detached, and in the spike choose `Ring: stable`, `Check and stage`, `Restart to update` to return to official `1.0.0`, then continue with the next row; if that does not work, a manual apply of the official package for the agreed end state; if that is refused, uninstall and reinstall as in the row above, **after asking the project owner** |
-| official `1.0.0` on `win` | the restore in Step 9 |
-| official `1.0.2-beta.1` on `win-beta` | nothing to apply if that is the agreed end state; otherwise a manual apply of the package for the agreed end state. This version's own package is `artifacts\rehearsal\official\WusTechnik.ClaudeUsageTray-1.0.2-beta.1-win-beta-full.nupkg`, SHA-256 `4B4CF830BE8605611A43FEAB3B59C80B891B556DE255F76E477B4D30497176E1` |
-| local `1.0.2-alpha.3` on `win-beta` | nothing to apply if that is the agreed end state; otherwise a manual apply of the package for the agreed end state. This version has no release; its own package is `..\win_systray-claude-usage-component-links\artifacts\local-pkg-alpha3\WusTechnik.ClaudeUsageTray-1.0.2-alpha.3-win-beta-full.nupkg` (relative to the main checkout), SHA-256 `8A729366A559B521CA8F7016CFC9A04DE89EE17153AD43079D169CFA3512EFE7` |
+| the .NET rehearsal build | a manual apply of the official `1.0.2` package for the agreed end state's channel; if that is refused, uninstall and reinstall from that channel's official `Setup.exe` in the recovery kit, **after asking the project owner** |
+| the Rust spike | set `"useBetaReleases": false` as in Step 7, relaunch detached, and in the spike choose `Ring: stable`, `Check and stage`, `Restart to update` to return to official `1.0.2`, then continue with the next row; if that does not work, a manual apply of the official package for the agreed end state; if that is refused, uninstall and reinstall as in the row above, **after asking the project owner** |
+| official `1.0.2` on `win` | the restore in Step 9 |
+| official `1.0.2` on `win-beta` | nothing to apply if that is the agreed end state; otherwise a manual apply of the official `1.0.2` `win` package |
 | not starting at all | the relevant masked lines of `Update.exe`'s log go into the findings; uninstall and reinstall as above, **after asking the project owner** |
 
 **Post-check**, run where a step says so, one findings row per item: `<version>` and `<channel>` in
@@ -539,10 +539,9 @@ newer than the installed version.
 
   | Starting state | End state after the restore |
   |---|---|
-  | `useBetaReleases` is `false` | official `1.0.0` on `win`, settings file restored byte for byte — the stable ring that setting was already heading for |
-  | channel `win-beta` (setting absent, `null` or `true`), version `1.0.0` | the newest official beta (today `1.0.2-beta.1`) on `win-beta`, settings restored byte for byte — a newer version on the same ring, which the updater would have installed anyway |
-  | channel `win-beta`, version newer than `1.0.0` | exactly that version on `win-beta`, settings restored byte for byte |
-  | channel `win` | exactly the recorded version on `win`, settings restored byte for byte |
+  | channel `win-beta` (setting absent, `null` or `true`), version `1.0.2-beta.1` or `1.0.2` | official `1.0.2` on `win-beta`, settings file restored byte for byte |
+  | `useBetaReleases` is `false`, or channel `win`; version `1.0.2-beta.1` or `1.0.2` | official `1.0.2` on `win`, settings file restored byte for byte |
+  | any other version | not covered: do not continue, agree a new end state first |
 
   **Ask: "The rehearsal will replace your running tray for about an hour and end in <row>. Go
   ahead?"** Do not continue without a yes.
@@ -552,7 +551,7 @@ newer than the installed version.
   target, the uninstall key name and its version, whether `settings.json` exists and its
   `useBetaReleases` state. Copy `settings.json` to `backup\` if it exists. If `packages\` holds a
   package newer than the installed version, stop: the project owner applies or discards it first.
-  Create `%LOCALAPPDATA%\ClaudeUsageTrayRehearsal\feed` fresh from `feed-staging-2` and list it.
+  Create `%LOCALAPPDATA%\ClaudeUsageTrayRehearsal\feed` fresh from `feed-staging-3` and list it.
 
 - [ ] **Step 3: Bootstrap — install the starting point.** `Stop-Process -Name ClaudeUsageTray
   -Force`. Set `"useBetaReleases": false` in `settings.json` (create the file with only that key if
@@ -607,11 +606,11 @@ newer than the installed version.
   build finds nothing on the live feed: set `"useBetaReleases": false` in `settings.json` by hand
   (the spike does not read the file) and copy the file to `backup\checkpoint-c.json`. Then in the
   Rust tray menu: `Ring: stable`, `Check and stage`.
-  Expected tooltip: `· ring win · staged 1.0.0`; `packages\` holds the official `1.0.0` full
+  Expected tooltip: `· ring win · staged 1.0.2`; `packages\` holds the official `1.0.2` full
   package. Then `Restart to update`.
-  Expected: within 60 s the official 1.0.0 .NET tray appears on its own. Run the post-check against
-  `checkpoint-c.json`; expected version `1.0.0`, channel `win`, settings identical to checkpoint C,
-  and after 2 minutes `packages\` still holds nothing newer than `1.0.0`.
+  Expected: within 60 s the official 1.0.2 .NET tray appears on its own. Run the post-check against
+  `checkpoint-c.json`; expected version `1.0.2`, channel `win`, settings identical to checkpoint C,
+  and after 2 minutes `packages\` still holds nothing newer than `1.0.2`.
   **Any deviation is recorded exactly; direction 2 has failed; go to the recovery table.**
 
 - [ ] **Step 8: Remove the rehearsal feed.**
@@ -619,12 +618,15 @@ newer than the installed version.
 
 - [ ] **Step 9: Restore to the agreed end state.** `Stop-Process -Name ClaudeUsageTray -Force`.
   Then, by the row agreed in Step 1:
-  - end state `1.0.0` on `win`: nothing to apply;
-  - any other end state: a manual apply (as described under the recovery table) of the official
-    package for that row from the recovery kit. If the apply is refused, record it and tell the
-    project owner what is and is not restored; when their recorded setting was `true`, the app's own updater will make the move on
-    its next check, and when it was absent or `null` they are asked whether to tick *Use beta
-    releases* themselves.
+  - end state `1.0.2` on `win`: nothing to apply;
+  - end state `1.0.2` on `win-beta`: a manual apply (as described under the recovery table) of the
+    official `1.0.2` `win-beta` package from the recovery kit. It is the version already installed,
+    on the other channel; that `Update.exe` accepts this has not been tried. If the apply is
+    refused, record it and tell the project owner that the install stays at `1.0.2` on `win`. The
+    app's own updater will not change the channel now, because `win-beta` offers no higher version.
+    With the recorded setting `true` it follows the beta ring and moves with the next higher
+    release; with it absent or `null` the app follows the installed channel, so they are asked
+    whether to tick *Use beta releases*.
 
   **Last**, after anything that can write the file: copy `backup\settings.json` over
   `%APPDATA%\ClaudeUsageTray\settings.json` (or delete the file if none existed before) and confirm
@@ -646,8 +648,9 @@ newer than the installed version.
   pre-release filtering on the real GitHub source (plan 5, first beta); delta packages (plan 5); a
   fresh install of the Rust build from `Setup.exe` (plan 5); Rust's own startup registration and
   uninstall hook — the `Run` value and uninstall entry seen in Task 6 were inherited from the .NET
-  install (plan 3); the unmodified official 1.0.0 as the starting point — the rehearsal used a
-  1.0.2-beta.1 build with a changed feed; its update code is the same as 1.0.0's (plan 5, first beta).
+  install (plan 3); an unmodified official build as the starting point — the rehearsal used a
+  1.0.2-beta.1 build with a changed feed; 1.0.0 was neither the starting nor the returning version,
+  though its update code is the same as 1.0.2's (plan 5, first beta).
 
 - [ ] **Step 2: Write the verdict** as four lines, each *passed*, *failed* or *not reached*:
   bootstrap; update path .NET → Rust; update path Rust → .NET; shell on Slint. A shell item marked

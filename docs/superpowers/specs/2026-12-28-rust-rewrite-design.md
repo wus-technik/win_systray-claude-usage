@@ -390,18 +390,21 @@ The order is risk-first. Each step ends in something that can be checked.
    local feed), never this repository's releases. `Update.exe apply` of a named package is only a
    packaging smoke check: it bypasses the feed, ring selection, download and staging, and cannot
    step down a version. The gate is the real path, in both directions:
-   1. An installed official 1.0.0, pointed at the rehearsal feed, opts into beta, finds and stages a
-      Rust `2.0.0-alpha.1` on `win-beta`, and applies it through *Restart to update*.
+   1. An installed official 1.0.2 (see the note below), pointed at the rehearsal feed, opts into
+      beta, finds and stages a Rust `2.0.0-alpha.1` on `win-beta`, and applies it through *Restart to update*.
    2. A minimal but update-capable Rust tray (Velopack startup hook, one icon, a ring switch, check,
-      stage, restart) opts out of beta, stages the official 1.0.0 `win` package with the downgrade
+      stage, restart) opts out of beta, stages the official 1.0.2 `win` package with the downgrade
       allowed, and applies it.
    3. After each direction: the manifest channel, `settings.json`, the Start Menu shortcut, the
       `Run` value, the single-instance mutex and the uninstall entry are as expected.
 
    The same spike builds the minimal workspace on GNU and MSVC and checks the unverified crate calls
-   listed under *Updates*. How an official 1.0.0 is pointed at a rehearsal feed without publishing
+   listed under *Updates*. How an official 1.0.2 is pointed at a rehearsal feed without publishing
    anything here is for the builder to work out; if it cannot be done without a modified 1.x build,
    that build is local only and the limitation is reported.
+
+   The rehearsal's baseline is 1.0.2, not 1.0.0: 1.0.0 fails to open Settings when a status page
+   lists 32 or more components. Feature parity is still measured against 1.0.0.
 
    **If either direction fails, the project stops and the finding goes back to the project owner** —
    the fallback (a 1.x release that hands over to a fresh 2.0 install) is a different design.

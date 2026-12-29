@@ -180,14 +180,17 @@ call still returns `Ok`. That it accepts these arguments across a 1.x/2.0 switch
 |---|---|---|---|
 | `WusTechnik.ClaudeUsageTray-1.0.3-alpha.1-full.nupkg` (.NET) | `win` | `014127A3B044221FE25B1E905BBCD33317EAB6FD07EADB37A28978E28053C507` | `3157b69` on the local, unpushed branch `spike/update-rehearsal-1x-2`: tag `v1.0.2-beta.1` plus the local-feed change |
 | `WusTechnik.ClaudeUsageTray-2.0.0-alpha.1-win-beta-full.nupkg` (Rust) | `win-beta` | `9DB2182ECF84F1116AAA03F608E8018CEA73960F44DB6D0871116A73598DF1F6` | `6d7b719` (the exe under *Shell*, *Packaged binary*) |
+| `WusTechnik.ClaudeUsageTray-1.0.2-full.nupkg` (stable baseline) | `win` | `41D8BA431F2EF677CF77DE81FB0A0B8460E738FC8AF2DB4CDF5CA07A49DE6AAF` | official release `v1.0.2` |
 
-The .NET package replaces a `1.0.2-alpha.1` built on tag `v1.0.0`, which was not applied: `v1.0.0`
-fails to open Settings when a status page lists more than 31 components, and the rehearsal needs
-Settings. `UpdateCheck.cs`, `Core/UpdateRing.cs`, `Program.cs` and the package references are the
-same in `v1.0.0` and `v1.0.2-beta.1`. The official `1.0.0` that returns in the second direction
-still has the fault; no step there opens Settings.
+The rehearsal returns to and ends on official `1.0.2`, not `1.0.0`: `1.0.0` fails to open Settings
+when a status page lists 32 or more components.
 
-The official `releases.win.json` of `v1.0.0` listed two assets, the `1.0.0` `Full` and `Delta`
+The .NET package replaces a `1.0.2-alpha.1` built on tag `v1.0.0`, which was not applied, because
+the rehearsal needs Settings. `v1.0.2-beta.1` and `v1.0.2` differ only in the version number and the
+changelog. `UpdateCheck.cs`, `Core/UpdateRing.cs` and `Program.cs` are the same in `v1.0.0` and
+`v1.0.2`.
+
+The official `releases.win.json` of `v1.0.2` listed two assets, the `1.0.2` `Full` and `Delta`
 packages. The rehearsal feed's copy keeps only the `Full` entry, with its fields unchanged.
 
 ## Shell
