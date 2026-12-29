@@ -193,6 +193,27 @@ changelog. `UpdateCheck.cs`, `Core/UpdateRing.cs` and `Program.cs` are the same 
 The official `releases.win.json` of `v1.0.2` listed two assets, the `1.0.2` `Full` and `Delta`
 packages. The rehearsal feed's copy keeps only the `Full` entry, with its fields unchanged.
 
+### Outcome
+
+Run on 2026-12-29 on the project owner's install, which was `1.0.2-beta.1` on `win-beta`.
+
+| Step | Result |
+|---|---|
+| Bootstrap: `Update.exe apply` of the .NET rehearsal build, `win-beta` to `win` | **pass**: exit code 0, `1.0.3-alpha.1` on `win` |
+| Beta releases off | **pass**: nothing downloaded |
+| **Direction 1**, .NET to Rust, through *Use beta releases*, *Update now*, *Update and restart* | **pass**: `2.0.0-alpha.1` on `win-beta`; the Rust tray came up by itself after a few seconds |
+| **Direction 2**, Rust to .NET, through `Ring: stable`, `Check and stage`, `Restart to update` | **pass**: official `1.0.2` on `win`; the .NET tray came up by itself, about 4 s after the click |
+| Restore: `Update.exe apply` of official `1.0.2` for `win-beta` over `1.0.2` on `win` | **pass**: exit code 0. The updater accepts the same version on another channel |
+
+After both directions: `settings.json` identical to the checkpoint, Start Menu shortcut, `Run` value
+and uninstall entry correct, and a second start exits with code 0 and leaves one process. After direction 2, nothing
+newer was staged within 2 minutes. The install ended on `1.0.2` on `win-beta` with the original settings
+file, byte for byte.
+
+- The .NET build checked and downloaded right after the setting was saved, before anyone pressed refresh.
+- The Rust crate logs the downgrade as `Found older remote release available and downgrade is enabled`
+  and deletes the other cached package once the new one is staged.
+
 ## Shell
 
 GNU build, Windows 11, one monitor at scale 1.0 (work area 1920x1152), tray icon size 16 px.
@@ -229,7 +250,8 @@ crate was swapped or upgraded.
 is not covered here (Task 3's run did cover it). Observed through the spike log and the process list;
 nobody looked at the screen, clicked or typed. Two runs were probe builds, with temporary,
 uncommitted code that drove the app; the last one ran the committed build of that time, untouched.
-All of them predate the second placement and the focus fallback.
+All of them predate the second placement and the focus fallback. Rows awaiting a person were taken up
+again on the installed build, below.
 
 | Check | Result |
 |---|---|
@@ -262,7 +284,38 @@ Timings and limits:
 
 `spikes/poc/target/release/ClaudeUsageTray.exe`, built from commit `6d7b719` with a clean working
 tree. SHA-256 `7E17DC2E755F8C620671025F6C2DE0191C037A39D2ACEC27A0926CDCC6EBE1EE`
-(46,074,619 bytes). This build has not been run.
+(46,074,619 bytes). First run in the update rehearsal, see *Installed build*.
+
+### Installed build
+
+The packaged binary, installed through direction 1. One monitor. "Owner" means seen by the project
+owner; "log" means read from the spike's log. The log has no warning or error of the spike.
+
+| Check | Result |
+|---|---|
+| Four icons, each with its own tooltip | **pass** (owner) |
+| Worker wake-up | **pass** in the log; the owner reported no problem with the tooltip |
+| 30 s counter without an open window | **pass** (owner, log) |
+| Popup above the cursor, scrolls, closes on a click elsewhere | **pass** (owner); nine popups, each closed by losing the focus; `SetForegroundWindow` was accepted in the entries read |
+| Popup at 100 % and 150 % | **pass**: 320x1036 and 480x1015, both exactly as requested (log), correct to the eye (owner) |
+| Glyphs `5`, `7`, `—` at the real tray size | **pass** at 100 % (owner, log). At 150 % the owner reported no problem, but the log shows no cycling there. No screenshot was taken |
+| Toast banner and its click | **pass**: the popup opened (log) |
+| Toast clicked in Action Center after the banner is gone | **not confirmed**: the log has no such click |
+| Second start | **pass**: exit code 0, one process left |
+| Two monitors with different scaling | **not performed** |
+
+- **Only the first icon has a menu.** With two round icons the owner first right-clicked another one
+  and took it for a fault. In 2.0 every icon needs the menu, as in the .NET app.
+- **Memory depends on whether a window was ever opened.** Observed, not judged:
+
+| Process | Private working set | Commit | Working set |
+|---|---|---|---|
+| Rust spike (MSVC build), no window opened yet | 4.6 MB | 5.5 MB | 17 to 31 MB |
+| Rust spike (GNU build), after nine popups and three toasts, all closed | 23.8 MB | 36.9 MB | 86.9 MB |
+| .NET `1.0.2-beta.1`, full app, history of opened windows unknown | 29.3 MB | 41.4 MB | 121 MB |
+
+  The spike used no measurable CPU time over 40 idle seconds; the 10-minute measurement was not
+  taken. Part of the difference between the two Rust rows may come from the toolchain.
 
 ## Not proven by this gate
 
